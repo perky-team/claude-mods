@@ -2,11 +2,17 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
+  COMPACT_AGAIN,
+  COMPACT_ARMED_GLYPH,
+  COMPACT_GLYPH,
+  COMPACT_NAME,
+  COMPACT_WAITS,
   FIVE_HOURS_MS,
   WEEK_MS,
   barColor,
   barRuns,
   countActive,
+  showsCompact,
   endedTask,
   formatAgents,
   formatCommands,
@@ -35,6 +41,40 @@ const agents = atom({ plugin: 'usage-band', key: 'agents' } as const, 0)
 // The ids of the commands the main loop sent to the background and that the
 // engine has not yet reported ended.
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
+
+// The compact button asks once more before it compacts: a first press arms it
+// for a few seconds, a second press within them compacts.
+const armed = atom({ plugin: 'usage-band', key: 'compactArmed' } as const, false)
+const ARMED_MS = 4000
+
+async function pressCompact($: EngineInterface, working: boolean): Promise<void> {
+  if (working) {
+    $.ui.toast(COMPACT_WAITS)
+
+    return
+  }
+
+  if (!(await read($, armed))) {
+    await update($, armed, () => true)
+    $.clock.after(ARMED_MS, () => update($, armed, () => false))
+    $.ui.toast(COMPACT_AGAIN, { timeoutMs: ARMED_MS })
+
+    return
+  }
+
+  await update($, armed, () => false)
+
+  try {
+    const result = await $.session.compact()
+
+    if (result.skip !== undefined) {
+      $.ui.toast(`Not compacted: ${result.skip}`)
+    }
+  } catch {
+    // Refused while a turn runs.
+    $.ui.toast(COMPACT_WAITS)
+  }
+}
 
 async function dropCommand($: EngineInterface, id: string): Promise<void> {
   await update($, commands, ids => ids.filter(held => held !== id))
@@ -142,7 +182,7 @@ export const register: Register = on => {
     }
 
     const table = $.ui.resolve(e)
-    const { Box, Text } = table
+    const { Box, Button, Text } = table
     const now = await $.clock.now()
     const fiveHour = live(figures.fiveHour, now)
     const sevenDay = live(figures.sevenDay, now)
@@ -176,11 +216,29 @@ export const register: Register = on => {
     // Where the surface draws Svg, the band is one picture of rounded bars.
     // Its colors are fixed, not the theme's. The terminal's table has no Svg:
     // it keeps the line of glyphs below.
+    // Left of the context bar once the context is worth compacting: the
+    // glyph in the bar's color, a check while it waits for the second press.
+    const isArmed = await read($, armed)
+    const compact = showsCompact(figures.contextPercent, isArmed) ? (
+      <Button
+        key="compact"
+        label={COMPACT_NAME}
+        plain
+        {...(isArmed ? { variant: 'primary' as const } : {})}
+        onPress={() => pressCompact($, e.props.isWorking)}
+      >
+        <Text color={isArmed ? 'error' : barColor(figures.contextPercent)} bold>
+          {isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
+        </Text>
+      </Button>
+    ) : null
+
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
       const picture = barsSvg(meters, notes)
       return (
-        <Box>
+        <Box flexDirection="row" alignItems="center" gap={1}>
+          {compact}
           <Svg
             source={picture.source}
             alt={[...meters, ...notes].map(part => part.title).join(', ')}
@@ -219,7 +277,8 @@ export const register: Register = on => {
     const dot = <Text dimColor>{'  ·  '}</Text>
 
     return (
-      <Box>
+      <Box flexDirection="row" gap={1}>
+        {compact}
         <Text wrap="truncate-end">
           {meter(meters[0]!)}
           {dot}

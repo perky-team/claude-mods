@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { barColor, barRuns, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
+import { barColor, barRuns, filledCells, showsCompact, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -449,4 +449,72 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect(picture.source.includes('class="f" style="--lf:#15803d"')).toBe(true)
   expect(picture.source.includes('class="s" style="--ls:#6b7280"')).toBe(true)
   expect((picture.source.match(/fill="#[0-9a-f]{6}"/g) ?? []).length).toBe((picture.source.match(/--lf:/g) ?? []).length)
+})
+
+test('the compact button shows from 60% of the context, and compacts on a second press', async ($, on) => {
+  const clock = mock.clock(on)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  let compactions = 0
+  on('session.compact', () => {
+    compactions += 1
+
+    return { messages: [{ role: 'user', text: 'The summary', toolUses: [] }] }
+  })
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+
+    return { value: undefined }
+  })
+  const measure = (percent: number) =>
+    $.session.measure({ context: { window: 200000, percent }, rateLimits: [], changed: ['context'] })
+
+  expect(showsCompact(null, false)).toBe(false)
+  expect(showsCompact(59, false)).toBe(false)
+  expect(showsCompact(60, false)).toBe(true)
+  expect(showsCompact(10, true)).toBe(true)
+
+  // Below the threshold the row is as it was: no button.
+  await measure(42)
+  const quiet = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await quiet.find({ type: 'Button' })).toBeFalsy()
+  await quiet.unmount()
+
+  await measure(78)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    compactions = 0
+    toasts.length = 0
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const glyph = async () => (await ui.find({ type: 'Button' }))?.text
+
+    // The box, in the context bar's color.
+    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
+    expect((await ui.find({ type: 'Text', text: '\u{1F4E6}\uFE0E' }))?.props.color).toBe('warning')
+    expect((await ui.find({ type: 'Button' }))?.props.label).toBe('Compact the conversation')
+
+    // A first press only arms it and says what the check is for; the arming lapses.
+    await ui.press({ key: 'compact' })
+    expect(compactions).toBe(0)
+    expect(await glyph()).toBe('✓')
+    expect(toasts).toEqual(['Press ✓ again to compact the conversation'])
+    await clock.advance(5000)
+    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
+
+    // Two presses close together compact once, and disarm.
+    await ui.press({ key: 'compact' })
+    await ui.press({ key: 'compact' })
+    expect(compactions).toBe(1)
+    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
+    await ui.unmount()
+  }
+
+  // While a turn runs the press compacts nothing and says why.
+  toasts.length = 0
+  const busy = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface: 'terminal' })
+  await busy.press({ key: 'compact' })
+  await busy.press({ key: 'compact' })
+  expect(compactions).toBe(1)
+  expect(toasts).toEqual(['Compaction waits for the turn to end', 'Compaction waits for the turn to end'])
+  await busy.unmount()
 })
