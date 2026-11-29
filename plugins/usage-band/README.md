@@ -31,6 +31,8 @@ From left to right:
 | Agents | How many subagents and teammates are still at work |
 | Commands | How many commands the session sent to the background are still running |
 
+Each bar carries its percent in the middle, so the row is no wider for it: dark over the filled part, in the bar's color over the empty part. In the terminal the figure takes the bar's middle cells (`███42%░░░░`), drawn inverse over the fill.
+
 In Claude Code Desktop, rest the pointer on a part of the row to read its exact figure: `Context 38%`, `5-hour limit 46% · resets 22:40 22.11`, `Weekly limit 61% · resets 07:00 25.11`, `Agents at work: 0`, `Background commands: 0`. The reset is given as the local time and date.
 
 ### Colors
@@ -131,7 +133,7 @@ Requires Claude Code 2.1.319 or later.
 - In the first minutes of a new 5-hour window the pace swings widely: a few points of use against almost no time passed.
 - Per-model limits are not reported to mods, so none is shown.
 - A background command is counted from its start to the engine's notice that it ended. A session resumed after its commands died may keep counting them until it is cleared.
-- A bar with 1% to 8% used draws at the same short width: a narrower fill would not keep its round caps.
+- A bar with 1% to 14% used draws at the same short width: a narrower fill would not keep its round caps.
 
 The row is redrawn after every turn and once a minute.
 

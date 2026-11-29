@@ -43,6 +43,33 @@ export const filledCells = (percent: number | null): number => {
   return Math.min(BAR_CELLS, Math.max(1, Math.round((percent / 100) * BAR_CELLS)))
 }
 
+// The bar's cells as runs of one look, with the percent written over its
+// middle cells: the row keeps its width. `label` marks the figure's cells,
+// `filled` whether a cell stands in the fill.
+export type BarRun = { text: string; filled: boolean; label: boolean }
+
+export const barRuns = (percent: number | null): BarRun[] => {
+  const filled = filledCells(percent)
+  const label = percent === null ? '' : formatPercent(percent)
+  const start = Math.floor((BAR_CELLS - label.length) / 2)
+  const runs: BarRun[] = []
+
+  for (let i = 0; i < BAR_CELLS; i++) {
+    const inLabel = i >= start && i < start + label.length
+    const cell = { filled: i < filled, label: inLabel }
+    const char = inLabel ? label[i - start]! : cell.filled ? '█' : '░'
+    const last = runs[runs.length - 1]
+
+    if (last && last.filled === cell.filled && last.label === cell.label) {
+      last.text += char
+    } else {
+      runs.push({ text: char, ...cell })
+    }
+  }
+
+  return runs
+}
+
 // How loud a figure is drawn, as theme keys.
 export type Level = 'success' | 'warning' | 'error'
 

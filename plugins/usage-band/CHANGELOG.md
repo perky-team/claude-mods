@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 - 2026-11-29
+
+- Each bar writes its percent in its middle, so the row keeps its width. In Claude Code Desktop the bars are drawn taller to hold the figure, dark over the fill and in the bar's color over the empty part; in the terminal the figure takes the bar's middle cells, inverse over the fill.
+
 ## 1.3.0 - 2026-11-23
 
 - A light app: under a light color scheme the picture switches every color to a darker twin, at least 3:1 against both a white and a dark ground, so the row reads on a light theme too. Under a dark one it is drawn as before.
