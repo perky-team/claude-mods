@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.6.1 - 2026-11-29
+
+- In Claude Code Desktop the compact button showed its name, "Compact the conversation", instead of the box: a desktop button draws its label alone. The box is now the label on every surface. It is no longer colored, as a desktop button takes no color; the context bar beside it shows how full the context is.
+
 ## 1.6.0 - 2026-11-29
 
 - The compact button is always in the row, not only from 60% of the context; its box keeps the context bar's color, grey while the context has no figure yet.
