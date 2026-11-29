@@ -195,14 +195,8 @@ export const isTimer = (command: string): boolean => /^\s*sleep\s+[\d.]+[smhd]?\
 export const endedTask = (text: string): string | null => /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim() ?? null
 
 // The compact button: a box, as an archive, at rest; a check once armed. The
-// variation selector asks for the plain glyph, drawn in the text's color,
-// over the colored emoji.
+// variation selector asks for the plain glyph over the colored emoji.
 export const COMPACT_GLYPH = '\u{1F4E6}\uFE0E'
 export const COMPACT_ARMED_GLYPH = '✓'
-export const COMPACT_NAME = 'Compact the conversation'
 export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
 export const COMPACT_WAITS = 'Compaction waits for the turn to end'
-
-// The button is drawn in the context bar's color; grey while there is no figure.
-export const compactColor = (contextPercent: number | null): Level | 'subtle' =>
-  contextPercent === null ? 'subtle' : barColor(contextPercent)

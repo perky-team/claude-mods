@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { barColor, barRuns, filledCells, compactColor, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
+import { barColor, barRuns, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -451,7 +451,7 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect((picture.source.match(/fill="#[0-9a-f]{6}"/g) ?? []).length).toBe((picture.source.match(/--lf:/g) ?? []).length)
 })
 
-test('the compact button is always there in the context bar\'s color, and compacts on a second press', async ($, on) => {
+test('the compact button is always there as a box, and compacts on a second press', async ($, on) => {
   const clock = mock.clock(on)
   on('session.measure', (_, e) => ({ changed: e.changed }))
   let compactions = 0
@@ -466,46 +466,32 @@ test('the compact button is always there in the context bar\'s color, and compac
 
     return { value: undefined }
   })
-  const measure = (percent: number) =>
-    $.session.measure({ context: { window: 200000, percent }, rateLimits: [], changed: ['context'] })
 
-  expect(compactColor(null)).toBe('subtle')
-  expect(compactColor(42)).toBe('success')
-  expect(compactColor(78)).toBe('warning')
-  expect(compactColor(95)).toBe('error')
-
-  // With little context it is there too, green as the bar.
-  await measure(42)
-  const quiet = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await quiet.find({ type: 'Text', text: '\u{1F4E6}\uFE0E' }))?.props.color).toBe('success')
-  await quiet.unmount()
-
-  await measure(78)
+  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
 
   for (const surface of ['terminal', 'desktop'] as const) {
     compactions = 0
     toasts.length = 0
     const ui = await $.ui.mount({ ...BAND, surface })
-    const glyph = async () => (await ui.find({ type: 'Button' }))?.text
+    // The glyph is the label: a desktop draws a Button's label alone.
+    const button = async () => (await ui.find({ type: 'Button' }))?.props
 
-    // The box, in the context bar's color.
-    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
-    expect((await ui.find({ type: 'Text', text: '\u{1F4E6}\uFE0E' }))?.props.color).toBe('warning')
-    expect((await ui.find({ type: 'Button' }))?.props.label).toBe('Compact the conversation')
+    expect(await button()).toMatchObject({ label: '\u{1F4E6}\uFE0E', plain: true })
+    expect((await button())?.variant).toBeUndefined()
 
     // A first press only arms it and says what the check is for; the arming lapses.
     await ui.press({ key: 'compact' })
     expect(compactions).toBe(0)
-    expect(await glyph()).toBe('✓')
+    expect(await button()).toMatchObject({ label: '✓', variant: 'primary' })
     expect(toasts).toEqual(['Press ✓ again to compact the conversation'])
     await clock.advance(5000)
-    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
+    expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
 
     // Two presses close together compact once, and disarm.
     await ui.press({ key: 'compact' })
     await ui.press({ key: 'compact' })
     expect(compactions).toBe(1)
-    expect(await glyph()).toBe('\u{1F4E6}\uFE0E')
+    expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
     await ui.unmount()
   }
 
