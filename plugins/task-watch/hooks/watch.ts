@@ -1,10 +1,10 @@
 // What the watch does through the engine: follows the work, asks the watcher
-// model, writes the line, wakes the main model.
+// model, keeps each piece of work's line, wakes the main model.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Line, Watched } from '../types'
+import type { Ended, Watched } from '../types'
 import {
   ACTIVE,
   describe,
@@ -15,8 +15,10 @@ import {
   mayAlert,
   nameOf,
   needsWatcher,
+  outcomeOf,
   outputAt,
   parseReport,
+  silentFor,
   sampleOf,
   systemPrompt,
   tail,
@@ -27,14 +29,14 @@ import {
 import type { Durations, Facts, Settings } from './logic'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
-const line = atom({ plugin: 'task-watch', key: 'line' } as const, null)
+const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
 const sample = atom({ plugin: 'task-watch', key: 'sample' } as const, '')
 
 const DURATIONS = 'durations'
 const SAMPLE = 'sample'
 // An output file past this is judged by its age alone: its end is not read.
 const READ_LIMIT = 1_000_000
-// How long the last line stays once nothing is left to watch.
+// How long the row of ended work stays.
 export const LINGER_MS = 60 * 1000
 
 async function durationsOf($: EngineInterface): Promise<Durations> {
@@ -45,40 +47,34 @@ async function durationsOf($: EngineInterface): Promise<Durations> {
 
 export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt' | 'alertedAt'>): Promise<void> {
   const now = await $.clock.now()
-  const entry: Watched = { ...work, startedAt: now, alertedAt: 0, ackedAt: 0, outputAt: 0 }
+  const before = work.kind === 'command' ? usual(await durationsOf($), work.command) : null
+  const entry: Watched = { ...work, startedAt: now, alertedAt: 0, ackedAt: 0, outputAt: 0, usualMs: before?.ms ?? null }
 
   await update($, watched, list => (list.some(w => w.id === entry.id) ? list : [...list, entry]))
-  // A warning already on the line is not written over by a start.
-  const opening: Line = { text: entry.label, level: 'info', at: now }
-
-  await update($, line, held => (held?.level === 'warn' ? held : opening))
 }
 
-// The work has ended: its run goes on record, and the line says how it ended
-// once nothing else is being watched.
-export async function finish($: EngineInterface, id: string, status: string): Promise<void> {
-  const ended = (await read($, watched)).find(w => w.id === id)
+// The work has ended: a good run goes on record, and its row says for a
+// minute how it ended: well, with an exit code, or stopped.
+export async function finish($: EngineInterface, id: string, status: string, exitCode: number | null = null): Promise<void> {
+  const work = (await read($, watched)).find(w => w.id === id)
 
-  if (!ended) {
+  if (!work) {
     return
   }
 
   const now = await $.clock.now()
-  const ran = now - ended.startedAt
-  const isGood = status === 'completed' || status === 'finished'
+  const ran = now - work.startedAt
+  const outcome = outcomeOf(status, exitCode)
 
-  if (ended.kind === 'command' && isGood) {
-    await $.store.set(DURATIONS, withRun(await durationsOf($), ended.command, ran))
+  if (work.kind === 'command' && outcome.ok) {
+    await $.store.set(DURATIONS, withRun(await durationsOf($), work.command, ran))
   }
 
   await update($, watched, list => list.filter(w => w.id !== id))
 
-  // No words of the mod's own: the mark, the work's name and how long it ran.
-  const closing: Line = isGood
-    ? { text: `${nameOf(ended)} · ${formatSpan(ran)}`, level: 'ok', at: now }
-    : { text: `${nameOf(ended)} · ${status} · ${formatSpan(ran)}`, level: 'warn', at: now }
+  const row: Ended = { id, name: nameOf(work), ranMs: ran, ...outcome, at: now }
 
-  await update($, line, () => closing)
+  await update($, ended, list => [...list.filter(e => e.id !== id), row])
 }
 
 // Agents come and go without a call of the mod's own: the list is the truth.
@@ -113,6 +109,16 @@ export async function syncAgents($: EngineInterface): Promise<void> {
     await finish($, gone.id, last === 'failed' || last === 'killed' ? last : 'finished')
   }
 }
+
+// The last few lines of an output, for the pointer's tooltip.
+const lastLines = (text: string, count: number): string =>
+  text
+    .split('\n')
+    .map(row => row.trimEnd())
+    .filter(row => row.trim() !== '')
+    .slice(-count)
+    .join('\n')
+    .slice(-600)
 
 async function gather($: EngineInterface, work: Watched, now: number, durations: Durations): Promise<Facts> {
   const facts: Facts = {
@@ -160,7 +166,7 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
   const list = await read($, watched)
 
   if (list.length === 0) {
-    await update($, line, held => (held && now - held.at >= LINGER_MS ? null : held))
+    await clearStale($)
 
     return
   }
@@ -231,20 +237,27 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
   }
 
   // What this look learned: which work is a service, what it is called in the
-  // person's language, and when each output moved.
+  // person's language, what it is doing, and when each output moved.
   const services = new Set(report?.services ?? [])
   const titles = report?.titles ?? {}
+  const statuses = report?.statuses ?? {}
+  // An answer of the older shape gives one line for all: it is the line of
+  // the work when there is only one.
+  const statusOf = (id: string): string | undefined => statuses[id] ?? (asked.length === 1 && asked[0]!.watched.id === id ? statuses['*'] : undefined)
 
   await update($, watched, all =>
     all.map(w => {
       const seen = facts.find(f => f.watched.id === w.id)
       const changedAt = seen ? outputAt(seen, now) : null
+      const status = statusOf(w.id)
 
       return {
         ...w,
         service: w.service === true || services.has(w.id),
         outputAt: changedAt ?? w.outputAt ?? 0,
         ...(titles[w.id] ? { title: titles[w.id] } : {}),
+        ...(status ? { status } : {}),
+        ...(seen?.last.trim() ? { tail: lastLines(seen.last, 5) } : {}),
       }
     }),
   )
@@ -256,35 +269,26 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
   const longest = looked.reduce((a, b) => (b.elapsedMs > a.elapsedMs ? b : a))
   const suspect = report?.verdict === 'suspect' ? (looked.find(f => f.watched.id === report?.subject) ?? longest) : null
   const subject = stalled[0] ?? suspect
-  const why =
-    stalled.length > 0
-      ? `⏸ ${formatSpan(stalled[0]!.silentMs ?? 0)}`
-      : (report?.reason ?? '')
+  // The row draws silence as a glyph, in no language; the watcher's reason is
+  // in the person's language.
+  const why = stalled[0] ? `⏸ ${formatSpan(stalled[0].silentMs ?? 0)}` : (report?.reason ?? '')
   // Work the main model said is fine stays quiet until its output moves again.
   const ackedAt = subject?.watched.ackedAt ?? 0
   const changedAt = subject ? outputAt(subject, now) : null
   const isAccepted = ackedAt > 0 && !(changedAt !== null && changedAt > ackedAt)
   const isWrong = subject !== null && !isAccepted
-  // The watcher's words; for a quiet service, its name and how long it runs.
-  const status =
-    report?.status ??
-    (looked.every(f => isService(f.watched))
-      ? looked.map(f => `${nameOf(f.watched)} · ${formatSpan(f.elapsedMs)}`).join(' · ')
-      : `⏳ ${list.length} · ${formatSpan(longest.elapsedMs)}`)
-  const written: Line = {
-    text: `${status}${isWrong && why ? ` — ${why}` : ''}`,
-    level: isWrong ? 'warn' : 'info',
-    at: now,
-  }
 
-  await update($, line, () => written)
+  // One warning at a time, on the work it is about.
+  await update($, watched, all =>
+    all.map(w => ({ ...w, warn: isWrong && w.id === subject?.watched.id ? why || '⚠' : '' })),
+  )
 
   if (subject !== null && isWrong && settings.wake && mayAlert(subject.watched, changedAt)) {
     await update($, watched, all => all.map(w => (w.id === subject.watched.id ? { ...w, alertedAt: now } : w)))
     // A turn of its own once the session is idle; not awaited, as it resolves
     // only when that turn starts.
     // The main model reads the reason in English where the row shows a glyph.
-    const reason = stalled[0] === subject ? `no output for ${formatSpan(subject.silentMs ?? 0)}` : why
+    const reason = stalled[0] === subject ? silentFor(subject.silentMs ?? 0) : why
 
     void $.prompt.submit({ text: wakeText(subject, reason || 'the watcher found it suspicious') })
   }
@@ -301,20 +305,21 @@ export async function acknowledge($: EngineInterface, id: string, isServiceWork:
   }
 
   await update($, watched, all =>
-    all.map(w => (w.id === id ? { ...w, ackedAt: now, service: w.service === true || isServiceWork } : w)),
+    all.map(w => (w.id === id ? { ...w, ackedAt: now, warn: '', service: w.service === true || isServiceWork } : w)),
   )
-  const calm: Line = { text: nameOf(known), level: 'info', at: now }
-
-  await update($, line, held => (held?.level === 'warn' ? calm : held))
 
   return `task-watch will not raise "${known.label}" again until its output shows something new.`
 }
 
+// Rows of ended work go a minute after the end.
 export async function clearStale($: EngineInterface): Promise<void> {
   const now = await $.clock.now()
-  const isIdle = (await read($, watched)).length === 0
 
-  await update($, line, held => (isIdle && held && now - held.at >= LINGER_MS ? null : held))
+  await update($, ended, list => {
+    const kept = list.filter(e => now - e.at < LINGER_MS)
+
+    return kept.length === list.length ? list : kept
+  })
 }
 
 // A look that is still under way is not overtaken by the next one.

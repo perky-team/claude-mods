@@ -2,6 +2,15 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 - 2026-11-29
+
+- A row for each piece of work, not one line for all: its mark, its name, how long it runs, and the watcher's line on what it is doing, in your language.
+- A command that ran before gets a bar against its usual time: `███41%░░░░ … 11m / ~27m · ⏳16m`, or `+3m` once past it.
+- A mark and a color for each state: `▸` running, `◆` a service, `⚠` looks wrong, and at the end `✓` ended well, `✗` failed with its exit code, `■` stopped. The stamp of the last look is gone.
+- In Claude Code Desktop the mark and the bar are a picture: the pointer on it says what the row's figures mean (how long it runs, the usual time, the share and the time left, why it looks wrong), then shows the command and the last lines of its output. Ended work tells how it ended.
+- The wake-up of the main model is three short lines: the work, the facts, what to do. How to answer is now in the `acknowledge` tool's description, not repeated in every wake-up.
+- The rows move every 30 seconds, so the time and the bar keep up between looks.
+
 ## 1.2.0 - 2026-11-23
 
 - The row speaks the session's language more often:

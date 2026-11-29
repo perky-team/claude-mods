@@ -4,23 +4,50 @@
 
 A Claude Code mod that keeps an eye on long work in the background, so you do not have to ask how it is going, and the session does not have to wake itself to tell you.
 
-While a background command or an agent runs, one row above the prompt says what is happening:
+While a background command or an agent runs, a row above the prompt says what each one is doing. A command that ran before gets a bar against its usual time, with the time left:
 
 ```
-▸ 23.11 00:03 · Build: 5 of 15 modules compiled, 47 s in, usually about 2 min
+▸ ███41%░░░░ e2e part 4 · 11m / ~27m · ⏳16m · 3 of 8 suites passed
+◆ Vite dev server · 1h 20m · ready on :5173
+▸ code review · 4m · reading register.tsx
 ```
 
-A small model writes that line every few minutes from the facts the mod collects. When the work looks stuck or wrong, the line turns into a warning and the main model is woken to deal with it:
+A small model writes the line of each piece of work every few minutes, in the language you write in. When the work looks stuck or wrong, its row turns into a warning and the main model is woken to deal with it:
 
 ```
-⚠ 23.11 00:18 · Upload keeps failing — the same error five times in a row
+⚠ ███41%░░░░ e2e part 4 · 11m / ~27m · ⏳16m — ⏸ 11m 0s
 ```
 
-When the work ends, the line says how long it took, and a minute later the row is gone:
+When the work ends, its row says how it ended, and a minute later it is gone:
 
 ```
-✓ 23.11 00:21 · Build the app · 15m 0s
+✓ e2e part 4 · 26m
+✗ e2e part 4 · 26m · exit 1
+■ deploy · 2m
 ```
+
+In Claude Code Desktop the mark and the bar are a small picture: rest the pointer on it to read what the row's figures mean, then the command and the last lines of its output:
+
+```
+Running for 11m; earlier runs took ~27m (41% of it), about 16m left
+Now: 3 of 8 suites passed
+$ npx playwright test --project=part4
+✓ cart.spec.ts (1m 3s)
+▸ payment.spec.ts …
+```
+
+The tooltip is in English, as the mod writes it; the row's own words come from the watcher model, in your language.
+
+| Mark | Means |
+| --- | --- |
+| `▸` | Running |
+| `◆` | A service: a dev server, a watcher, meant to keep running |
+| `⚠` | Looks stuck or wrong; the main model was woken |
+| `✓` | Ended well |
+| `✗` | Failed, with its exit code where the engine gives one |
+| `■` | Stopped |
+
+The row has no words of the mod's own: `/ ~27m` is the usual time, `⏳16m` the time left by it, `+3m` the time past it, `⏸ 11m` how long the output has been silent.
 
 - [How it works](#how-it-works)
 - [Install](#install)
@@ -81,9 +108,15 @@ A service is never raised for silence, only for errors in its output. While its 
 
 ### One wake-up, and an answer back
 
-The main model is woken over a piece of work once for one state of it: not again until its output has changed since.
+The main model is woken over a piece of work once for one state of it: not again until its output has changed since. The wake-up is three short lines, the facts and what to do:
 
-When it finds the work fine, it answers the watch with the `acknowledge` tool (`mcp__task-watch__acknowledge`, with the work's id), and the watch stays quiet about it until its output shows something new. The wake-up names the tool, so the model needs nothing more to use it.
+```
+⚠ task-watch · bz2atc6pn · Run the full e2e set for part 4
+silent 11m · running 11m of usual ~27m
+→ check it: wait, fix or stop · fine? mcp__task-watch__acknowledge("bz2atc6pn", service?)
+```
+
+When it finds the work fine, it answers the watch with the `acknowledge` tool, and the watch stays quiet about it until its output shows something new. How to answer a wake-up is in the tool's own description; nothing is added to the system prompt or to any rules.
 
 ## Install
 
@@ -174,7 +207,7 @@ Requires Claude Code 2.1.319 or later.
 - The band above the prompt can be collapsed: click `[-]` beside it, or press ctrl+x ctrl+a.
 - Only commands run with the Bash tool in the background are followed; a plain `sleep` is not.
 
-**The row shows the bare facts, such as `⏳ 1 · 6m 12s`.**
+**A row shows only the name and the time, with no line on what the work is doing.**
 
 - The watcher model did not answer, or answered in another shape. Run the session with `claude --debug` to read why: the mod writes the reason to the debug log.
 - Check the model named in the options: an alias your account cannot use is refused.
@@ -198,7 +231,7 @@ To run the mod from this folder while changing it:
 claude --plugin-dir plugins/task-watch
 ```
 
-The code is three files under `hooks/`: `logic.ts` holds the arithmetic and the text and never touches the engine, `watch.ts` does the work through the engine, `register.tsx` hooks the events and draws the row.
+The code is four files under `hooks/`: `logic.ts` holds the arithmetic and the text and never touches the engine, `draw.ts` says what each row shows and draws the desktop's picture, `watch.ts` does the work through the engine, `register.tsx` hooks the events and draws the rows.
 
 See [CHANGELOG.md](CHANGELOG.md) for the history of versions.
 

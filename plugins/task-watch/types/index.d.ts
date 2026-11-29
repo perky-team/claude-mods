@@ -22,13 +22,28 @@ export type Watched = {
   outputAt?: number
   // A short name in the person's language, from the watcher model; absent until it named one.
   title?: string
+  // The watcher's line on what it is doing now, in the person's language.
+  status?: string
+  // Why it looks wrong, when it does and the main model has not called it
+  // fine: the row draws it as a warning. Empty or absent otherwise.
+  warn?: string
+  // The usual time of earlier runs of a command, at its start; null for none.
+  usualMs?: number | null
+  // The end of its output or an agent's last words, for the pointer's tooltip.
+  tail?: string
 }
 
-// The row above the prompt.
-export type Line = {
-  text: string
-  level: 'info' | 'ok' | 'warn'
-  // `$.clock.now()` when it was written.
+// Work that ended a moment ago: its row stays a minute, saying how it ended.
+export type Ended = {
+  id: string
+  name: string
+  ranMs: number
+  ok: boolean
+  stopped: boolean
+  // The exit code (`exit 1`) or the engine's word for a failure; empty when
+  // the mark says it all (ended well, or stopped).
+  detail: string
+  // `$.clock.now()` when it ended.
   at: number
 }
 
@@ -39,6 +54,6 @@ declare module 'claude-code' {
   }
 
   interface PluginState {
-    'task-watch': { watched: Watched[]; line: Line | null; sample: string }
+    'task-watch': { watched: Watched[]; ended: Ended[]; sample: string; tick: number }
   }
 }
