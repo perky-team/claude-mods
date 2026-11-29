@@ -19,9 +19,12 @@ import {
   readSettings,
   signature,
   usual,
+  outcomeOf,
+  progressOf,
   wakeText,
   withRun,
 } from './logic'
+import { barRuns, endedRowOf, explain } from './draw'
 import type { Facts } from './logic'
 
 const BAND = {
@@ -86,8 +89,19 @@ test('what the engine says of a background command is read', async () => {
   expect(notified('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>')).toEqual({
     id: 'b1',
     status: 'completed',
+    exitCode: null,
   })
-  expect(notified('<task-id> a9 </task-id>')).toEqual({ id: 'a9', status: 'finished' })
+  expect(notified('<task-id> a9 </task-id>')).toEqual({ id: 'a9', status: 'finished', exitCode: null })
+  // The exit code where the notice gives one.
+  expect(notified('<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "x" failed (exit code 1)</summary>')).toEqual({
+    id: 'b2',
+    status: 'failed',
+    exitCode: 1,
+  })
+  expect(outcomeOf('completed', 0)).toEqual({ ok: true, stopped: false, detail: '' })
+  expect(outcomeOf('completed', 2)).toEqual({ ok: false, stopped: false, detail: 'exit 2' })
+  expect(outcomeOf('failed', null)).toEqual({ ok: false, stopped: false, detail: 'failed' })
+  expect(outcomeOf('stopped', null)).toEqual({ ok: false, stopped: true, detail: '' })
   expect(notified('hello')).toBe(null)
 })
 
@@ -161,8 +175,10 @@ test('spans read as a person says them', async () => {
 })
 
 test("the watcher's answer is read leniently", async () => {
+  // Each work's own line by its Id; the older shape, one line for all, as "*".
+  expect(parseReport('{"statuses": {"b1": "3 of 8 suites passed", "b2": 4}, "verdict": "ok"}')?.statuses).toEqual({ b1: '3 of 8 suites passed' })
   expect(parseReport('{"status": "Compiling, 60% done", "verdict": "ok", "reason": ""}')).toEqual({
-    status: 'Compiling, 60% done',
+    statuses: { '*': 'Compiling, 60% done' },
     verdict: 'ok',
     reason: '',
     subject: '',
@@ -172,7 +188,7 @@ test("the watcher's answer is read leniently", async () => {
   expect(parseReport('{"status": "Dev server up", "verdict": "ok", "reason": "", "subject": "", "services": ["b1", 7]}')?.services).toEqual(['b1'])
   expect(
     parseReport('Here you go:\n```json\n{"status": "Retrying\\nthe upload", "verdict": "suspect", "reason": "same error 5 times"}\n```'),
-  ).toEqual({ status: 'Retrying the upload', verdict: 'suspect', reason: 'same error 5 times', subject: '', services: [], titles: {} })
+  ).toEqual({ statuses: { '*': 'Retrying the upload' }, verdict: 'suspect', reason: 'same error 5 times', subject: '', services: [], titles: {} })
   expect(
     parseReport('{"status": "Сборка", "verdict": "ok", "reason": "", "subject": "", "services": [], "titles": {"b1": "Сборка релиза", "b2": 5, "b3": " "}}')
       ?.titles,
@@ -213,12 +229,38 @@ test('the facts, the stall rule and the wake-up text', async () => {
   expect(isStalled(facts({ watched: { ...watched, command: 'npx vite --port 5199' } }), 10 * MINUTE)).toBe(false)
   expect(isStalled(facts({ watched: { ...watched, service: true } }), 10 * MINUTE)).toBe(false)
 
-  const wake = wakeText(facts(), 'no output for 11m 0s')
+  // Three short lines: what, the facts, what to do; how to answer is in the tool.
+  expect(wakeText(facts(), 'silent 11m')).toBe(
+    [
+      '⚠ task-watch · b1 · Build the app',
+      'silent 11m · running 14m of usual ~3m',
+      '→ check it: wait, fix or stop · fine? mcp__task-watch__acknowledge("b1", service?)',
+    ].join('\n'),
+  )
+  expect(wakeText(facts({ usualMs: null }), 'same error 5 times').split('\n')[1]).toBe('same error 5 times · running 14m')
+  expect(isOwnWords(wakeText(facts(), 'silent 11m'))).toBe(false)
 
-  expect(wake.includes('"Build the app" (id b1)')).toBe(true)
-  expect(wake.includes('earlier runs took about 3m 0s')).toBe(true)
-  expect(wake.includes('Why: no output for 11m 0s')).toBe(true)
-  expect(wake.includes('call mcp__task-watch__acknowledge with id "b1"')).toBe(true)
+  // Against the usual time: the share, and the time left or over.
+  expect(progressOf(11 * MINUTE, 27 * MINUTE)).toEqual({ percent: 41, over: false, text: '11m / ~27m · ⏳\uFE0E16m' })
+  expect(progressOf(30 * MINUTE, 27 * MINUTE)).toEqual({ percent: 99, over: true, text: '30m / ~27m · +3m' })
+  expect(progressOf(5 * MINUTE, null)).toBe(null)
+  expect(barRuns(41).map(run => run.text).join('')).toBe('███41%░░░░')
+  expect(barRuns(80).map(run => run.text).join('')).toBe('███80%██░░')
+  expect(barRuns(10).map(run => run.text).join('')).toBe('█░░10%░░░░')
+
+  // The tooltip puts the row's figures in words.
+  const work = { ...facts().watched, startedAt: START, usualMs: 27 * MINUTE, status: '3 of 8 suites passed' }
+  expect(explain(work, START + 11 * MINUTE)).toEqual([
+    'Running for 11m; earlier runs took ~27m (41% of it), about 16m left',
+    'Now: 3 of 8 suites passed',
+  ])
+  expect(explain({ ...work, warn: '⏸ 11m 0s' }, START + 30 * MINUTE).slice(0, 2)).toEqual([
+    'Running for 30m; earlier runs took ~27m, this one is 3m longer',
+    'Looks wrong: no new output for 11m 0s',
+  ])
+  expect(explain({ ...work, usualMs: null, status: '' }, START + 4 * MINUTE)).toEqual(['Running for 4m; no earlier run on record to compare with'])
+  expect(explain({ ...work, command: 'npx vite', status: '' }, START + 80 * MINUTE)).toEqual(['Service, meant to keep running: up for 1h 20m'])
+  expect(endedRowOf({ id: 'x', name: 'e2e', ranMs: 26 * MINUTE, ok: false, stopped: false, detail: 'exit 1', at: START }).tip).toBe('Failed after 26m (exit 1)')
 })
 
 test('a background command is followed from its start to its end', async ($, on) => {
@@ -279,19 +321,19 @@ test('a background command is followed from its start to its end', async ($, on)
 
   await $.prompt.submit({ text: 'собери приложение', origin: { kind: 'composer' }, wait: false })
   await $.tool.call({ tool: 'Bash', command: 'npm run build', description: 'Build the app', run_in_background: true })
-  expect(await shown()).toBe('▸ 22.11 14:30 · Build the app')
+  expect(await shown()).toBe('▸ Build the app · 0s')
 
   // Twenty seconds on, the first look: the watcher's words take the name's place.
   reply = '{"status": "Starting the build", "verdict": "ok", "reason": ""}'
   await clock.advance(20 * 1000)
-  expect(await shown()).toBe('▸ 22.11 14:30 · Starting the build')
+  expect(await shown()).toBe('▸ Build the app · 20s · Starting the build')
   expect(asked.length).toBe(1)
 
   // Five minutes from the start: the next line, under the clock's time.
   reply = '{"status": "Compiling, 60% done", "verdict": "ok", "reason": ""}'
   outputChangedAt = START + 4 * MINUTE
   await clock.advance(5 * MINUTE - 20 * 1000)
-  expect(await shown()).toBe('▸ 22.11 14:35 · Compiling, 60% done')
+  expect(await shown()).toBe('▸ Build the app · 5m · Compiling, 60% done')
   expect(asked.length).toBe(2)
   expect(asked[0]!.model).toBe('haiku')
   expect(asked[0]!.prompt.includes('Command: Build the app')).toBe(true)
@@ -303,10 +345,9 @@ test('a background command is followed from its start to its end', async ($, on)
   reply = '{"status": "Upload keeps failing", "verdict": "suspect", "reason": "same error five times"}'
   outputChangedAt = START + 9 * MINUTE
   await clock.advance(5 * MINUTE)
-  expect(await shown()).toBe('⚠ 22.11 14:40 · Upload keeps failing — same error five times')
+  expect(await shown()).toBe('⚠ Build the app · 10m · Upload keeps failing — same error five times')
   expect(woken.length).toBe(1)
-  expect(woken[0]!.includes('task-watch: the background command "Build the app" (id b1)')).toBe(true)
-  expect(woken[0]!.includes('Why: same error five times')).toBe(true)
+  expect(woken[0]!.startsWith('⚠ task-watch · b1 · Build the app\nsame error five times · running 10m')).toBe(true)
 
   // Still wrong at the next look: the line says so, the model is not woken again yet.
   await clock.advance(5 * MINUTE)
@@ -318,9 +359,36 @@ test('a background command is followed from its start to its end', async ($, on)
     origin: { kind: 'task-notification' },
     wait: false,
   })
-  expect(await shown()).toBe('✓ 22.11 14:45 · Build the app · 15m 0s')
+  expect(await shown()).toBe('✓ Build the app · 15m')
   await clock.advance(2 * MINUTE)
   expect(await shown()).toBe(undefined)
+
+  // A second run has the first one's 15 minutes to go by: a bar, the usual
+  // time and the time left.
+  await $.tool.call({ tool: 'Bash', command: 'npm run build', description: 'Build the app', run_in_background: true })
+  reply = '{"statuses": {"b1": "Compiling"}, "verdict": "ok", "reason": ""}'
+  outputChangedAt = await clock.now()
+  await clock.advance(5 * MINUTE)
+  outputChangedAt = await clock.now()
+  expect(await shown()).toBe('▸ ███33%░░░░ Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
+
+  // In a desktop the mark and the bar are a picture whose tooltip shows the
+  // command and the end of its output.
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const picture = String((await desktop.find({ type: 'Svg' }))?.props.source)
+  // The tooltip says what the figures mean, then the command and its output.
+  expect(picture.includes('<title>Running for 5m; earlier runs took ~15m (33% of it), about 10m left\nNow: Compiling\n$ npm run build\nwebpack: 60% building</title>')).toBe(true)
+  expect(picture.includes('>33%</text>')).toBe(true)
+  expect((await desktop.find({ type: 'Text', text: /Build the app/ }))?.text).toBe('Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
+  await desktop.unmount()
+
+  // It fails: the mark and the exit code say so.
+  await $.prompt.submit({
+    text: '<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n<summary>Background command "Build the app" failed (exit code 2)</summary>\n</task-notification>',
+    origin: { kind: 'task-notification' },
+    wait: false,
+  })
+  expect(await shown()).toBe('✗ Build the app · 5m · exit 2')
 })
 
 test('output that stopped changing wakes the main model whatever the watcher says', async ($, on) => {
@@ -360,10 +428,10 @@ test('output that stopped changing wakes the main model whatever the watcher say
 
   await clock.advance(5 * MINUTE)
   expect(woken.length).toBe(1)
-  expect(woken[0]!.includes('Why: no output for 10m 0s')).toBe(true)
+  expect(woken[0]!.includes('silent 10m · running 10m')).toBe(true)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /./ }))?.text).toBe('⚠ 22.11 14:40 · Waiting for the server — ⏸ 10m 0s')
+  expect((await ui.find({ type: 'Text', text: /./ }))?.text).toBe('⚠ deploy.sh · 10m · Waiting for the server — ⏸ 10m 0s')
   await ui.unmount()
 })
 
@@ -436,7 +504,7 @@ test('a dev server that sits quiet for an hour is not raised, and costs one look
   expect(state.woken.length).toBe(0)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /Vite/ }))?.text).toBe('▸ 22.11 15:50 · Vite dev server · 1h 20m')
+  expect((await ui.find({ type: 'Text', text: /Vite/ }))?.text).toBe('◆ Vite dev server · 1h 20m · Dev server ready on 5199')
   await ui.unmount()
 
   // Its output moves: the watcher reads it again.
@@ -461,7 +529,7 @@ test('a task raised once is not raised again until it changes, and the model can
   // Silent past the stall time: one wake-up, naming the tool to answer with.
   await clock.advance(10 * MINUTE)
   expect(state.woken.length).toBe(1)
-  expect(state.woken[0]!.includes('mcp__task-watch__acknowledge with id "b9"')).toBe(true)
+  expect(state.woken[0]!.includes('mcp__task-watch__acknowledge("b9", service?)')).toBe(true)
 
   // Still silent an hour on: no more wake-ups.
   await clock.advance(60 * MINUTE)
@@ -484,7 +552,7 @@ test('a task raised once is not raised again until it changes, and the model can
   state.outputChangedAt = await clock.now()
   await clock.advance(5 * MINUTE)
   expect(state.woken.length).toBe(2)
-  expect(state.woken[1]!.includes('Why: the registry answers 503')).toBe(true)
+  expect(state.woken[1]!.includes('the registry answers 503 · running')).toBe(true)
 })
 
 test('the language sample leaves out what is not the person\'s own words', async () => {
@@ -519,10 +587,10 @@ test('the row names work by the watcher\'s title, in the person\'s language', as
   }
 
   // Until the first look: the name the session gave.
-  expect(await shown()).toBe('▸ 22.11 14:30 · Start the Vite dev server')
+  expect(await shown()).toBe('◆ Start the Vite dev server · 0s')
   await clock.advance(20 * 1000)
-  expect(await shown()).toBe('▸ 22.11 14:30 · Сервер Vite запущен на 5199')
-  // A quiet service after that: the watcher's title, no English of the mod's.
+  expect(await shown()).toBe('◆ Сервер Vite · 20s · Сервер Vite запущен на 5199')
+  // A quiet service after that: the watcher's title and its last line.
   await clock.advance(30 * MINUTE)
-  expect(await shown()).toBe('▸ 22.11 15:00 · Сервер Vite · 30m 0s')
+  expect(await shown()).toBe('◆ Сервер Vite · 30m · Сервер Vite запущен на 5199')
 })

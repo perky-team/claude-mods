@@ -42,11 +42,77 @@ export const outputPathIn = (text: string): string | null => {
   return found?.[1] ? found[1].replace(/[.,;]+$/, '') : null
 }
 
-// The task a background notification reports on, and how it ended.
-export const notified = (text: string): { id: string; status: string } | null => {
+// The task a background notification reports on, how it ended, and its exit
+// code where the notice gives one ("… completed (exit code 0)").
+export const notified = (text: string): { id: string; status: string; exitCode: number | null } | null => {
   const id = /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim()
+  const code = /exit code (-?\d+)/.exec(text)?.[1]
 
-  return id ? { id, status: /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim() ?? 'finished' } : null
+  return id
+    ? {
+        id,
+        status: /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim() ?? 'finished',
+        exitCode: code === undefined ? null : Number(code),
+      }
+    : null
+}
+
+// How a piece of work ended, as its row says it: well, badly, or stopped. The
+// mark says which; `detail` adds the exit code, or the engine's own word for a
+// failure it gives no code for.
+export type Outcome = { ok: boolean; stopped: boolean; detail: string }
+
+export const outcomeOf = (status: string, exitCode: number | null): Outcome => {
+  if (status === 'stopped' || status === 'killed') {
+    return { ok: false, stopped: true, detail: '' }
+  }
+
+  if (exitCode !== null && exitCode !== 0) {
+    return { ok: false, stopped: false, detail: `exit ${exitCode}` }
+  }
+
+  return status === 'completed' || status === 'finished'
+    ? { ok: true, stopped: false, detail: '' }
+    : { ok: false, stopped: false, detail: status }
+}
+
+// The mark of the time left: an hourglass, asked for as plain text so it takes
+// the row's color rather than an emoji's own.
+export const LEFT = '⏳\uFE0E'
+
+// How far along a task is against its usual time: the share, capped short of
+// the end while it runs, and the time left or over. Null with no usual time.
+export type Progress = { percent: number; text: string; over: boolean }
+
+export const progressOf = (elapsedMs: number, usualMs: number | null | undefined): Progress | null => {
+  if (!usualMs || usualMs <= 0) {
+    return null
+  }
+
+  const over = elapsedMs > usualMs
+
+  return {
+    percent: Math.min(99, Math.max(0, Math.round((elapsedMs / usualMs) * 100))),
+    over,
+    // No words of the mod's own, which would be in no one's language: the
+    // usual time after a slash, the time left after ⏳, the overrun with a plus.
+    text: over
+      ? `${formatShort(elapsedMs)} / ~${formatShort(usualMs)} · +${formatShort(elapsedMs - usualMs)}`
+      : `${formatShort(elapsedMs)} / ~${formatShort(usualMs)} · ${LEFT}${formatShort(usualMs - elapsedMs)}`,
+  }
+}
+
+// A span in the row's short form: "45s", "11m", "1h 20m".
+export const formatShort = (ms: number): string => {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+
+  if (seconds < 60) {
+    return `${seconds}s`
+  }
+
+  const minutes = Math.round(seconds / 60)
+
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
 // Runs are kept under two keys: the command itself, and the command with its
@@ -130,7 +196,7 @@ export const formatStamp = (at: number): string => {
 export const isOwnWords = (text: string): boolean => {
   const start = text.trim()
 
-  return start !== '' && !start.startsWith('<') && !start.startsWith('[') && !start.startsWith('task-watch:')
+  return start !== '' && !start.startsWith('<') && !start.startsWith('[') && !/^(⚠ )?task-watch\b/.test(start)
 }
 
 // How soon after work starts it is first looked at.
@@ -212,8 +278,8 @@ export const systemPrompt = (language: string, sample: string): string => {
   return [
     'You watch background work for a coding assistant and report on it to the person waiting.',
     'You are given facts about each piece of work: what it is, how long it has run, how long such runs usually take, when its output last changed, and the end of its output.',
-    'Answer with one JSON object and nothing else: {"status": string, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
-    `"status": one line, at most 110 characters, ${tongue}: what is being done right now and how far along it is. No preamble, no quotes, no line breaks.`,
+    'Answer with one JSON object and nothing else: {"statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
+    `"statuses": for each Id, one line, at most 80 characters, ${tongue}: what that work is doing right now and how far along it is, read from its output, such as "3 of 8 suites passed". No preamble, no quotes, no line breaks, no time figures (the row shows those).`,
     '"verdict": "suspect" only when the facts show a problem: errors or failures in the output, the same step or retry repeating, a run far longer than usual, or output that stopped changing where it should not. Work that is simply slow, or quiet while it builds or downloads, is "ok".',
     `"reason": empty for "ok"; for "suspect" one short sentence ${tongue} naming what looks wrong.`,
     '"subject": for "suspect", the Id of the work that looks wrong; otherwise empty.',
@@ -223,7 +289,8 @@ export const systemPrompt = (language: string, sample: string): string => {
 }
 
 export type Report = {
-  status: string
+  // Each piece of work's own line, by its Id.
+  statuses: Record<string, string>
   verdict: 'ok' | 'suspect'
   reason: string
   subject: string
@@ -236,6 +303,16 @@ const oneLine = (text: string, limit: number): string => {
 
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat
 }
+
+// An object of Id to text, each text one line, cut at `limit`; others left out.
+const textsById = (value: unknown, limit: number): Record<string, string> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '')
+          .map(([id, text]) => [id, oneLine(text, limit)]),
+      )
+    : {}
 
 // The watcher's answer, read leniently: a model may wrap its JSON in a fence
 // or a sentence. Null when no status can be found in it.
@@ -253,26 +330,25 @@ export const parseReport = (text: string): Report | null => {
       return null
     }
 
-    const { status, verdict, reason, subject, services, titles } = parsed as Record<string, unknown>
+    const { status, statuses, verdict, reason, subject, services, titles } = parsed as Record<string, unknown>
+    const lines = textsById(statuses, 100)
 
-    if (typeof status !== 'string' || !status.trim()) {
+    // An answer of the older shape, one status for all the work.
+    if (Object.keys(lines).length === 0 && typeof status === 'string' && status.trim()) {
+      lines['*'] = oneLine(status, 100)
+    }
+
+    if (Object.keys(lines).length === 0) {
       return null
     }
 
     return {
-      status: oneLine(status, 140),
+      statuses: lines,
       verdict: verdict === 'suspect' ? 'suspect' : 'ok',
       reason: typeof reason === 'string' ? oneLine(reason, 200) : '',
       subject: typeof subject === 'string' ? subject.trim() : '',
       services: Array.isArray(services) ? services.filter((id): id is string => typeof id === 'string') : [],
-      titles:
-        typeof titles === 'object' && titles !== null && !Array.isArray(titles)
-          ? Object.fromEntries(
-              Object.entries(titles as Record<string, unknown>)
-                .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '')
-                .map(([id, title]) => [id, oneLine(title, 40)]),
-            )
-          : {},
+      titles: textsById(titles, 40),
     }
   } catch {
     return null
@@ -311,16 +387,28 @@ export const needsWatcher = (facts: Facts, now: number): boolean => {
 export const ACK_TOOL = 'acknowledge'
 export const ACK_TOOL_FULL = 'mcp__task-watch__acknowledge'
 
-// What the main model is told when it is woken.
-export const wakeText = (facts: Facts, why: string): string =>
-  [
-    `task-watch: the background ${facts.watched.kind} "${facts.watched.label}" (id ${facts.watched.id}) may need attention.`,
-    `It has run for ${formatSpan(facts.elapsedMs)}` +
-      (facts.usualMs === null ? '' : `; earlier runs took about ${formatSpan(facts.usualMs)}`) +
-      (facts.silentMs === null ? '.' : `; its output last changed ${formatSpan(facts.silentMs)} ago.`),
-    `Why: ${why}`,
-    'Look at it now: decide whether it is stuck or failing, and wait, fix or stop it. Answer in a line or two.',
-    `If it is fine (a server or watcher meant to keep running, or slow but healthy work), call ${ACK_TOOL_FULL} with id "${facts.watched.id}" and say whether it is a service: the watch then stops raising it until its output shows something new. Do not move the work out of the session to quiet the watch.`,
+// What the main model is told when it is woken: the facts in two lines, and
+// what to do in one. The rest of how to answer is in the acknowledge tool's
+// own description.
+export const wakeText = (facts: Facts, why: string): string => {
+  const running =
+    facts.usualMs === null
+      ? `running ${formatShort(facts.elapsedMs)}`
+      : `running ${formatShort(facts.elapsedMs)} of usual ~${formatShort(facts.usualMs)}`
+
+  return [
+    `⚠ task-watch · ${facts.watched.id} · ${facts.watched.label}`,
+    `${why} · ${running}`,
+    `→ check it: wait, fix or stop · fine? ${ACK_TOOL_FULL}("${facts.watched.id}", service?)`,
   ].join('\n')
+}
+
+// The reason a wake-up gives for silence: what the row shows as ⏸.
+export const silentFor = (silentMs: number): string => `silent ${formatShort(silentMs)}`
+
+// The acknowledge tool's description: how to answer a wake-up, read once the
+// model calls the tool or looks it up, rather than in every wake-up.
+export const ACK_DESCRIPTION =
+  'Answer a task-watch wake-up about a background command or agent. When woken, look at the work: if it is stuck or failing, wait, fix or stop it, and say so in a line or two. If it is fine (a server or watcher meant to keep running, or slow but healthy work), call this with its id, and service: true when it is meant to keep running until stopped; task-watch then stops raising it until its output shows something new. Never move the work out of the session to quiet the watch.'
 
 export const ACTIVE: readonly string[] = ['pending', 'running', 'waiting']

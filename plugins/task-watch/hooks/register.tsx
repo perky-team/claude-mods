@@ -1,11 +1,17 @@
-import { atom, read } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import { ACK_TOOL, FIRST_LOOK_MS, formatStamp, isTimer, notified, outputPathIn, readSettings, sampleOf } from './logic'
+import { MARK, THEME, barRuns, rowSvg, rowsOf } from './draw'
+import type { Row } from './draw'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notified, outputPathIn, readSettings, sampleOf } from './logic'
 import { LINGER_MS, acknowledge, clearStale, finish, follow, look, remember, syncAgents } from './watch'
 
-// The same value `watch.ts` writes: an atom is named where it is read.
-const line = atom({ plugin: 'task-watch', key: 'line' } as const, null)
+// The same values `watch.ts` writes: an atom is named where it is read.
+const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
+const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
+// Moved every 30 seconds while there are rows, so the time and the bar move.
+const tick = atom({ plugin: 'task-watch', key: 'tick' } as const, 0)
+const TICK_MS = 30 * 1000
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
@@ -14,20 +20,27 @@ const asText = (value: unknown): string => (typeof value === 'string' ? value : 
 
 export const register: Register = (on, options) => {
   const settings = readSettings(options)
-  // The one timer of the watch.
+  // The watch's timer, and the redraw's.
   let ticking: { cancel: () => void } | undefined
+  let redrawing: { cancel: () => void } | undefined
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
 
     ticking?.cancel()
     ticking = $.clock.every(settings.intervalMs, () => look($, settings))
+    redrawing?.cancel()
+    redrawing = $.clock.every(TICK_MS, async () => {
+      if ((await read($, watched)).length > 0 || (await read($, ended)).length > 0) {
+        await clearStale($)
+        await update($, tick, n => (n + 1) % 2880)
+      }
+    })
 
     // The main model's way to answer a wake-up: the work is fine.
     await $.tool.register({
       name: ACK_TOOL,
-      description:
-        'Tell task-watch that a background command or agent it warned you about is fine: a server or watcher meant to keep running, or slow but healthy work. task-watch then stops raising it until its output shows something new. Use it instead of moving the work out of the session.',
+      description: ACK_DESCRIPTION,
       inputSchema: {
         type: 'object',
         properties: {
@@ -92,10 +105,10 @@ export const register: Register = (on, options) => {
     }
 
     if (e.origin.kind === 'task-notification') {
-      const ended = notified(e.text)
+      const done = notified(e.text)
 
-      if (ended) {
-        await finish($, ended.id, ended.status)
+      if (done) {
+        await finish($, done.id, done.status, done.exitCode)
         $.clock.after(LINGER_MS, () => clearStale($))
       }
     }
@@ -121,25 +134,84 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  // The row is there only while there is something to say.
+  // A row for each piece of work while it runs, and for a minute after it
+  // ends; no row while there is none.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const held = await read($, line)
+    const running = await read($, watched)
+    const recent = await read($, ended)
+    // Read for the redraw alone: its write brings the hook back.
+    await read($, tick)
 
-    if (e.props.hasSurvey || held === null) {
+    if (e.props.hasSurvey || (running.length === 0 && recent.length === 0)) {
       return next(e)
     }
 
-    const { Box, Text } = $.ui.resolve(e)
-    const mark = held.level === 'warn' ? '⚠' : held.level === 'ok' ? '✓' : '▸'
-    const color = held.level === 'warn' ? 'warning' : held.level === 'ok' ? 'success' : 'subtle'
+    const table = $.ui.resolve(e)
+    const { Box, Text } = table
+    const rows = rowsOf(running, recent, await $.clock.now())
+    // The words after the mark and the bar: the name, the time, what it does,
+    // and why it looks wrong.
+    const words = (row: Row) => [
+      <Text>{row.name}</Text>,
+      <Text dimColor>{` · ${row.time}`}</Text>,
+      row.status ? <Text dimColor>{` · ${row.status}`}</Text> : null,
+      row.warn ? <Text color="warning">{` — ${row.warn}`}</Text> : null,
+    ]
+
+    // A desktop draws the mark and the bar as a picture, whose tooltip shows
+    // the command and the end of its output; the terminal, glyphs.
+    if (e.surface !== 'terminal' && 'Svg' in table) {
+      const { Svg } = table
+
+      return (
+        <Box flexDirection="column">
+          {rows.map(row => {
+            const picture = rowSvg(row)
+
+            return (
+              <Box key={row.id} flexDirection="row" alignItems="center" gap={1}>
+                <Svg source={picture.source} alt={`${row.name}: ${row.time}`} isInteractive width={picture.width} height={picture.height} />
+                <Text wrap="truncate-end">{words(row)}</Text>
+              </Box>
+            )
+          })}
+        </Box>
+      )
+    }
+
+    const bar = (row: Row) => {
+      if (row.progress === null) {
+        return []
+      }
+
+      // A running task's bar is blue, as the desktop draws it; a warned one amber.
+      const paint = row.tone === 'running' ? 'suggestion' : THEME[row.tone]
+
+      return [
+        ...barRuns(row.progress.percent).map(part =>
+          part.label ? (
+            <Text color={paint} bold inverse={part.filled}>
+              {part.text}
+            </Text>
+          ) : part.filled ? (
+            <Text color={paint}>{part.text}</Text>
+          ) : (
+            <Text dimColor>{part.text}</Text>
+          ),
+        ),
+        <Text> </Text>,
+      ]
+    }
 
     return (
-      <Box>
-        <Text wrap="truncate-end">
-          <Text color={color}>{`${mark} `}</Text>
-          <Text dimColor>{`${formatStamp(held.at)} · `}</Text>
-          <Text color={held.level === 'warn' ? 'warning' : 'text'}>{held.text}</Text>
-        </Text>
+      <Box flexDirection="column">
+        {rows.map(row => (
+          <Text key={row.id} wrap="truncate-end">
+            <Text color={THEME[row.tone]} bold>{`${MARK[row.tone]} `}</Text>
+            {bar(row)}
+            {words(row)}
+          </Text>
+        ))}
       </Box>
     )
   })
