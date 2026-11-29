@@ -21,6 +21,7 @@ From left to right:
 
 | Part | What it shows |
 | --- | --- |
+| State | A turning arc while the session works (a turn, or agents or commands in the background), a check once nothing runs; in the terminal `◌` and `✓` |
 | Compact button `📦︎` | Compacts the session, as `/compact` does, on a second press |
 | Context bar | How full the session's context window is |
 | 5-hour bar | How much of the 5-hour rate limit is used |
@@ -132,7 +133,7 @@ Requires Claude Code 2.1.319 or later.
 - Rate limits come from the last API response. Without a subscription there are none, and the limit bars stay empty.
 - The context fill appears after the first response of a session, and again after a compaction.
 - The limits are the account's, shared by every session; the context is the session's own.
-- The limits come with Claude's responses, not from the account itself: a mod has no way to ask the account. Each session leaves the newest reading in the mod's store and takes the newest one from there every 30 seconds, so every open session shows the same figures. They can still trail the app's own usage panel by a point or so, as a reading moves the row only when a limit moves a whole point.
+- The limits come with Claude's responses, not from the account itself: a mod has no way to ask the account. Each session leaves the newest reading in the mod's store and takes the newest one from there every 30 seconds, so every open session shows the same figures. The engine hands a mod a whole percent with the fraction dropped, while the app's usage panel rounds up, so the row takes a whole percent one point up to read as the panel does; at a share that is exactly whole it is one point high.
 - Limits no session has read for five minutes are drawn faded: whatever was spent since, in a session without the mod or in claude.ai, is not in them. In Claude Code Desktop the pointer on a limit tells how long ago it was read.
 - A window whose reset has passed is drawn empty, with no pace and no time left, until the next response brings a new reading.
 - In the first minutes of a new 5-hour window the pace swings widely: a few points of use against almost no time passed.

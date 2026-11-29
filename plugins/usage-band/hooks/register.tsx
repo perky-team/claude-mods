@@ -2,6 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
+  ACTIVITY_GLYPH,
+  ACTIVITY_TITLE,
   COMPACT_AGAIN,
   COMPACT_ARMED_GLYPH,
   COMPACT_GLYPH,
@@ -11,6 +13,7 @@ import {
   COMPACT_WAITS,
   FIVE_HOURS_MS,
   WEEK_MS,
+  activityOf,
   barColor,
   barRuns,
   countActive,
@@ -33,7 +36,7 @@ import {
   toSnapshot,
   windowPace,
 } from './format'
-import { BLUE, barsSvg, leftColor } from './svg'
+import { BLUE, activitySvg, barsSvg, leftColor } from './svg'
 import type { Meter, Note } from './svg'
 import type { Shared } from './format'
 
@@ -246,6 +249,8 @@ export const register: Register = on => {
     const sevenDay = live(figures.sevenDay, now)
     const working = await read($, agents)
     const running = (await read($, commands)).length
+    // First in the row: whether the session is at work or done.
+    const activity = activityOf(e.props.isWorking, working, running)
     // Always there, grey at zero and blue while any works.
     const notes: Note[] = [
       { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE } : {}) },
@@ -303,8 +308,10 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
       const picture = barsSvg(meters, notes)
+      const state = activitySvg(activity, ACTIVITY_TITLE[activity])
       return (
         <Box flexDirection="row" alignItems="center" gap={1}>
+          <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} isInteractive width={state.width} height={state.height} />
           {compact}
           <Svg
             source={picture.source}
@@ -355,6 +362,9 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="row" gap={1}>
+        <Text color={activity === 'working' ? 'suggestion' : 'success'} bold>
+          {ACTIVITY_GLYPH[activity]}
+        </Text>
         {compact}
         <Text wrap="truncate-end">
           {meter(meters[0]!)}

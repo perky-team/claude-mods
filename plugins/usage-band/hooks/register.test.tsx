@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { barColor, barRuns, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
+import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -59,6 +59,15 @@ test('the percent is written over the middle cells, and the bar keeps its ten', 
   ])
 })
 
+test('a whole percent from the engine reads one up, as the app\'s usage panel shows it', async () => {
+  // Seen side by side: the engine 43, 96, 49, 97 where the panel showed 44, 97, 50, 98.
+  expect([43, 96, 49, 97].map(panelPercent)).toEqual([44, 97, 50, 98])
+  expect(panelPercent(0)).toBe(0)
+  expect(panelPercent(100)).toBe(100)
+  // A figure with a fraction is kept: nothing was dropped from it.
+  expect(panelPercent(31.4)).toBe(31.4)
+})
+
 test('the weekly pace is the use against an even seven-day plan', async () => {
   const reset = Date.parse(sevenDayReset)
   const day = 24 * 60 * 60 * 1000
@@ -106,7 +115,7 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   // The clock stands 3 days 12 hours before the weekly reset, and 21 h 40 min
   // before the five-hour one.
   expect((await terminal.find({ type: 'Text', text: /▲/ }))?.text).toBe(
-    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███87%███░ ▲ +37% 3:12:00  ·  ◉ 0  ·  ▣ 0',
+    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% 3:12:00  ·  ◉ 0  ·  ▣ 0',
   )
   await terminal.unmount()
 
@@ -260,10 +269,10 @@ test('the time left moves by itself, once a minute', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('███42%░░░░  ·  ███31%░░░░ ▼ −29% 02:00  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 02:00  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
 
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('███42%░░░░  ·  ███31%░░░░ ▼ −29% 01:59  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 01:59  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -284,7 +293,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /·/ }))?.text).toBe(
-    '███42%░░░░  ·  ░░░░░░░░░░  ·  ███87%███░ ▼ −12% 0:01:00  ·  ◉ 0  ·  ▣ 0',
+    '███42%░░░░  ·  ░░░░░░░░░░  ·  ███88%███░ ▼ −11% 0:01:00  ·  ◉ 0  ·  ▣ 0',
   )
 
   await ui.unmount()
@@ -529,17 +538,19 @@ test('limits not read for five minutes are drawn faded, with their age', async (
     if (surface === 'terminal') {
       // The 5-hour figure's cells: dim once stale; the context's never.
       const texts = await ui.findAll({ type: 'Text' })
-      const limit = texts.find(text => text.text === '31%')
+      const limit = texts.find(text => text.text === '32%')
       // The context's figure begins "4" over its fill: 42% and 44% alike.
       const context = texts.find(text => text.text === '4')
-      expect([limit?.text, context?.text]).toEqual(['31%', '4'])
+      expect([limit?.text, context?.text]).toEqual(['32%', '4'])
       const state = { limit: limit?.props.dimColor === true, context: context?.props.dimColor === true }
       await ui.unmount()
 
       return state
     }
 
-    const source = String((await ui.find({ type: 'Svg' }))?.props.source)
+    // The picture of the bars, after the mark of the session's state.
+    const pictures = await ui.findAll({ type: 'Svg' })
+    const source = String(pictures.find(picture => String(picture.props.source).includes('Context'))?.props.source)
     await ui.unmount()
 
     return { limit: source.includes('<g opacity="0.4">'), age: /read \d+ min ago/.exec(source)?.[0] ?? '' }
@@ -617,8 +628,9 @@ test('sessions share the freshest limits through the store', async ($, on) => {
     ],
     changed: ['rateLimits'],
   })
-  expect(await shownFiveHour()).toBe('35%')
-  expect(disk.get('limits')).toEqual({ ...other(35, await clock.now()), sevenDay: { percentUsed: 88, resetsAt: sevenDayReset } })
+  // The engine's whole 35 and 88 read as the panel's 36 and 89.
+  expect(await shownFiveHour()).toBe('36%')
+  expect(disk.get('limits')).toEqual({ ...other(36, await clock.now()), sevenDay: { percentUsed: 89, resetsAt: sevenDayReset } })
 
   // Another session reads 40% later on: within 30 seconds this one shows it.
   await clock.advance(minute)
@@ -630,4 +642,30 @@ test('sessions share the freshest limits through the store', async ($, on) => {
   disk.set('limits', other(10, (await clock.now()) - 10 * minute))
   await clock.advance(30 * 1000)
   expect(await shownFiveHour()).toBe('40%')
+})
+
+test('the row starts with the session at work or done, read from the session itself', async ($, on) => {
+  mock.clock(on)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('agent.list', () => ({ value: [] }))
+  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
+
+  expect(activityOf(true, 0, 0)).toBe('working')
+  expect(activityOf(false, 1, 0)).toBe('working')
+  expect(activityOf(false, 0, 2)).toBe('working')
+  expect(activityOf(false, 0, 0)).toBe('done')
+
+  for (const isWorking of [true, false]) {
+    const props = { ...BAND.props, isWorking }
+    const terminal = await $.ui.mount({ ...BAND, props, surface: 'terminal' })
+    expect((await terminal.findAll({ type: 'Text' }))[0]?.text).toBe(isWorking ? '◌' : '✓')
+    await terminal.unmount()
+
+    // A desktop draws a turning arc, or a check, first in the row.
+    const desktop = await $.ui.mount({ ...BAND, props, surface: 'desktop' })
+    const first = String((await desktop.findAll({ type: 'Svg' }))[0]?.props.source)
+    expect(first.includes('animateTransform')).toBe(isWorking)
+    expect(first.includes(isWorking ? '<title>Working</title>' : '<title>Done: no turn, agent or command is running</title>')).toBe(true)
+    await desktop.unmount()
+  }
 })
