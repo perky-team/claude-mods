@@ -14,6 +14,8 @@ export type Meter = {
   pace: Pace | null
   // What a pointer resting on the meter is told, where the surface shows it.
   title?: string
+  // A reading too old to trust: the meter is drawn faded.
+  stale?: boolean
 }
 
 // A short plain note after the meters, such as "f15%"; grey unless colored.
@@ -118,6 +120,8 @@ const twinned = (body: string): string =>
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}.s{stroke:var(--ls)}}</style>'
 
 const BAR = 96
+// A meter whose reading is too old to trust.
+const STALE_OPACITY = 0.4
 // Tall enough to hold the percent; the row is 22 high.
 const BAR_HEIGHT = 14
 const BAR_Y = 4
@@ -230,7 +234,7 @@ export const barsSvg = (
       x += textWidth(meter.left)
     }
 
-    body += titled(meter.title, from, x, height, marks)
+    body += titled(meter.title, from, x, height, meter.stale ? `<g opacity="${STALE_OPACITY}">${marks}</g>` : marks)
   })
 
   for (const note of notes) {

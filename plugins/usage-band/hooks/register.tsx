@@ -5,6 +5,9 @@ import {
   COMPACT_AGAIN,
   COMPACT_ARMED_GLYPH,
   COMPACT_GLYPH,
+  COMPACT_TIP,
+  TIP_GROUND,
+  TIP_INK,
   COMPACT_WAITS,
   FIVE_HOURS_MS,
   WEEK_MS,
@@ -12,6 +15,7 @@ import {
   barRuns,
   countActive,
   endedTask,
+  formatAge,
   formatAgents,
   formatCommands,
   formatLeftDays,
@@ -19,18 +23,22 @@ import {
   formatPace,
   formatPercent,
   formatReset,
+  isStale,
   isTimer,
   leftShare,
   live,
+  readShared,
+  withShared,
   paceColor,
   toSnapshot,
   windowPace,
 } from './format'
 import { BLUE, barsSvg, leftColor } from './svg'
 import type { Meter, Note } from './svg'
+import type { Shared } from './format'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
-// Moved once a minute so the time left is redrawn in a quiet chat too.
+// Moved every 30 seconds so the time left is redrawn in a quiet chat too.
 const tick = atom({ plugin: 'usage-band', key: 'tick' } as const, 0)
 
 // Subagents and teammates still at work: they spend the limits in the background.
@@ -89,19 +97,65 @@ async function countAgents($: EngineInterface): Promise<void> {
   }
 }
 
+// The store key of the freshest limits any session read (Shared).
+const SHARED = 'limits'
+
+// The store is a file of the mod's: a failed read or write leaves the
+// session's own figures as they are.
+async function readStore($: EngineInterface): Promise<Shared | null> {
+  try {
+    return readShared(await $.store.get(SHARED))
+  } catch {
+    return null
+  }
+}
+
+// Hands this session's reading to the others, when it is the newer one.
+async function share($: EngineInterface): Promise<void> {
+  const held = await read($, snapshot)
+
+  if (held === null || held.limitsAt === null) {
+    return
+  }
+
+  const stored = await readStore($)
+
+  if (stored === null || stored.at < held.limitsAt) {
+    try {
+      await $.store.set(SHARED, { fiveHour: held.fiveHour, sevenDay: held.sevenDay, at: held.limitsAt })
+    } catch {
+      // Kept to this session.
+    }
+  }
+}
+
+// Takes a newer reading another session left in the store.
+async function adopt($: EngineInterface): Promise<void> {
+  const stored = await readStore($)
+
+  if (stored !== null) {
+    await update($, snapshot, held => (held === null ? held : withShared(held, stored)))
+  }
+}
+
 export const register: Register = on => {
-  // The one minute timer: a session that starts again must not add a second.
+  // The timer: a session that starts again must not add a second.
   let ticking: { cancel: () => void } | undefined
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
-    const figures = toSnapshot(await $.session.usage())
+    // The limits a starting session holds are of an unknown age: of its last
+    // response before a resume, say. They count as read at no known time, so
+    // any reading in the store is taken over them and none is written.
+    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null }
     await update($, snapshot, () => figures)
+    await adopt($)
 
     ticking?.cancel()
-    ticking = $.clock.every(60 * 1000, async () => {
+    ticking = $.clock.every(30 * 1000, async () => {
       await countAgents($)
-      await update($, tick, n => (n + 1) % 1440)
+      await adopt($)
+      await update($, tick, n => (n + 1) % 2880)
     })
     await countAgents($)
 
@@ -110,8 +164,14 @@ export const register: Register = on => {
 
   // Pushed after each main-thread turn and when a rate-limit window moves a point.
   on('session.measure', async ($, e, next) => {
-    const figures = toSnapshot(e)
-    await update($, snapshot, () => figures)
+    const at = await $.clock.now()
+    // A measure that brings no limits keeps the last reading and its time.
+    await update($, snapshot, held => {
+      const figures = toSnapshot(e, at)
+
+      return figures.limitsAt === null && held ? { ...figures, fiveHour: held.fiveHour, sevenDay: held.sevenDay, limitsAt: held.limitsAt } : figures
+    })
+    await share($)
 
     return next(e)
   })
@@ -191,8 +251,10 @@ export const register: Register = on => {
       { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE } : {}) },
       { text: String(running), icon: 'commands', title: `Background commands: ${running}`, ...(running > 0 ? { color: BLUE } : {}) },
     ]
+    // Limits not read for five minutes are drawn faded, their age in the title.
+    const stale = isStale(figures.limitsAt, now)
     const said = (name: string, limit: typeof fiveHour) =>
-      `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · resets ${formatReset(limit.resetsAt)}` : ''}`
+      `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · resets ${formatReset(limit.resetsAt)}` : ''}${stale ? formatAge(figures.limitsAt, now) : ''}`
     const meters: Meter[] = [
       { percent: figures.contextPercent, left: '', leftShare: null, pace: null, title: `Context ${formatPercent(figures.contextPercent)}` },
       {
@@ -201,6 +263,7 @@ export const register: Register = on => {
         leftShare: leftShare(fiveHour, FIVE_HOURS_MS, now),
         pace: windowPace(fiveHour, FIVE_HOURS_MS, now),
         title: said('5-hour limit', fiveHour),
+        stale,
       },
       {
         percent: sevenDay?.percentUsed ?? null,
@@ -208,6 +271,7 @@ export const register: Register = on => {
         leftShare: leftShare(sevenDay, WEEK_MS, now),
         pace: windowPace(sevenDay, WEEK_MS, now),
         title: said('Weekly limit', sevenDay),
+        stale,
       },
     ]
 
@@ -219,14 +283,21 @@ export const register: Register = on => {
     // desktop draws a Button's label alone, without color); the context bar
     // beside it shows how full the context is.
     const isArmed = await read($, armed)
+    // Under the pointer a card names the command, laid over the row beside
+    // the button so nothing moves: a band's card cannot rise above its row.
     const compact = (
-      <Button
-        key="compact"
-        label={isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
-        plain
-        {...(isArmed ? { variant: 'primary' as const } : {})}
-        onPress={() => pressCompact($, e.props.isWorking)}
-      />
+      <Box key="compact-tip">
+        <Button
+          key="compact"
+          label={isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
+          plain
+          {...(isArmed ? { variant: 'primary' as const } : {})}
+          onPress={() => pressCompact($, e.props.isWorking)}
+        />
+        <Box position="absolute" left={4} top={0} display="none" hover={{ display: 'flex' }} backgroundColor={TIP_GROUND} paddingX={1}>
+          <Text color={TIP_INK}>{COMPACT_TIP}</Text>
+        </Box>
+      </Box>
     )
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
@@ -250,23 +321,33 @@ export const register: Register = on => {
     // glyphs, then its pace and the time left until the reset in its color.
     // The percent is written over the bar's middle cells: inverse over the
     // fill, in the bar's color over the track.
-    const meter = ({ percent, left, leftShare: share, pace }: Meter) => {
+    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false }: Meter) => {
       const color = barColor(percent)
 
       return [
         ...barRuns(percent).map(part =>
           part.label ? (
-            <Text color={color} bold inverse={part.filled}>
+            <Text color={color} bold inverse={part.filled} dimColor={faded}>
               {part.text}
             </Text>
           ) : part.filled ? (
-            <Text color={color}>{part.text}</Text>
+            <Text color={color} dimColor={faded}>
+              {part.text}
+            </Text>
           ) : (
             <Text dimColor>{part.text}</Text>
           ),
         ),
-        pace ? <Text color={paceColor(pace)}>{` ${formatPace(pace)}`}</Text> : null,
-        left ? <Text color={share === null ? 'subtle' : leftColor(share)}>{` ${left}`}</Text> : null,
+        pace ? (
+          <Text color={paceColor(pace)} dimColor={faded}>
+            {` ${formatPace(pace)}`}
+          </Text>
+        ) : null,
+        left ? (
+          <Text color={share === null ? 'subtle' : leftColor(share)} dimColor={faded}>
+            {` ${left}`}
+          </Text>
+        ) : null,
       ]
     }
 
