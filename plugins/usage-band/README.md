@@ -21,6 +21,7 @@ From left to right:
 
 | Part | What it shows |
 | --- | --- |
+| Compact button `📦︎` | From 60% of the context: compacts the session, as `/compact` does, on a second press |
 | Context bar | How full the session's context window is |
 | 5-hour bar | How much of the 5-hour rate limit is used |
 | 5-hour pace | Use against an even plan for the 5-hour window |
@@ -30,6 +31,8 @@ From left to right:
 | Weekly time left | Days, hours and minutes until the week resets: `2:07:15` |
 | Agents | How many subagents and teammates are still at work |
 | Commands | How many commands the session sent to the background are still running |
+
+The compact button appears once the context is 60% full, colored as the context bar. It asks before it acts: a first press turns it into `✓` for four seconds, and a second press within them compacts the conversation. While Claude is working the press compacts nothing and says so: a compaction runs between turns.
 
 Each bar carries its percent in the middle, so the row is no wider for it: dark over the filled part, in the bar's color over the empty part. In the terminal the figure takes the bar's middle cells (`███42%░░░░`), drawn inverse over the fill.
 

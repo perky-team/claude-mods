@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.0 - 2026-11-29
+
+- A compact button `📦︎` at the start of the row, left of the context bar, once the context is 60% full; it takes the context bar's color. It compacts the session as `/compact` does, on a second press within four seconds of the first (the button shows `✓` meanwhile); while a turn runs it compacts nothing and says so.
+
 ## 1.4.0 - 2026-11-29
 
 - Each bar writes its percent in its middle, so the row keeps its width. In Claude Code Desktop the bars are drawn taller to hold the figure, dark over the fill and in the bar's color over the empty part; in the terminal the figure takes the bar's middle cells, inverse over the fill.

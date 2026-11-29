@@ -8,6 +8,6 @@ export type Snapshot = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[] }
+    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; compactArmed: boolean }
   }
 }
