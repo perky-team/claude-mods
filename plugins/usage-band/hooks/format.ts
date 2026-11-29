@@ -203,8 +203,6 @@ export const COMPACT_NAME = 'Compact the conversation'
 export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
 export const COMPACT_WAITS = 'Compaction waits for the turn to end'
 
-// The button shows from this context fill on: below it a compaction gains little.
-export const COMPACT_FROM = 60
-
-export const showsCompact = (contextPercent: number | null, armed: boolean): boolean =>
-  armed || (contextPercent ?? 0) >= COMPACT_FROM
+// The button is drawn in the context bar's color; grey while there is no figure.
+export const compactColor = (contextPercent: number | null): Level | 'subtle' =>
+  contextPercent === null ? 'subtle' : barColor(contextPercent)
