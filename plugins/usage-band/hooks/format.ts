@@ -11,11 +11,47 @@ const pick = (windows: readonly Window[], isIt: (kind: string) => boolean): Limi
     : null
 }
 
-export const toSnapshot = (figures: Figures): Snapshot => ({
+export const toSnapshot = (figures: Figures, at: number): Snapshot => ({
   contextPercent: figures.context.percent ?? null,
   fiveHour: pick(figures.rateLimits, kind => kind === 'five_hour'),
   sevenDay: pick(figures.rateLimits, kind => kind === 'seven_day'),
+  limitsAt: figures.rateLimits.length > 0 ? at : null,
 })
+
+// The freshest limits any session read, kept in the mod's store, which every
+// session of the account reads from disk: an idle session takes what an active
+// one read, rather than its own old figures.
+export type Shared = { fiveHour: Limit | null; sevenDay: Limit | null; at: number }
+
+const isLimit = (value: unknown): value is Limit | null =>
+  value === null ||
+  (typeof value === 'object' &&
+    typeof (value as Limit).percentUsed === 'number' &&
+    (typeof (value as Limit).resetsAt === 'string' || (value as Limit).resetsAt === null))
+
+export const readShared = (value: unknown): Shared | null => {
+  const held = value as Partial<Shared> | null | undefined
+
+  return held && typeof held.at === 'number' && isLimit(held.fiveHour ?? null) && isLimit(held.sevenDay ?? null)
+    ? { fiveHour: held.fiveHour ?? null, sevenDay: held.sevenDay ?? null, at: held.at }
+    : null
+}
+
+// The snapshot with the shared limits when they are the newer reading.
+export const withShared = (snap: Snapshot, shared: Shared | null): Snapshot =>
+  shared !== null && (snap.limitsAt === null || shared.at > snap.limitsAt)
+    ? { ...snap, fiveHour: shared.fiveHour, sevenDay: shared.sevenDay, limitsAt: shared.at }
+    : snap
+
+// Limits are read from this session's own responses: past five minutes without
+// one, what other sessions spent meanwhile is missing, and the row says so.
+export const STALE_MS = 5 * 60 * 1000
+
+export const isStale = (limitsAt: number | null, now: number): boolean =>
+  limitsAt !== null && now - limitsAt > STALE_MS
+
+export const formatAge = (limitsAt: number | null, now: number): string =>
+  limitsAt === null ? '' : ` · read ${Math.floor((now - limitsAt) / 60000)} min ago`
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -200,3 +236,9 @@ export const COMPACT_GLYPH = '\u{1F4E6}\uFE0E'
 export const COMPACT_ARMED_GLYPH = '✓'
 export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
 export const COMPACT_WAITS = 'Compaction waits for the turn to end'
+
+// What a pointer resting on the compact button is shown, on a card of fixed
+// colors that read under a light and a dark theme alike.
+export const COMPACT_TIP = '/compact'
+export const TIP_GROUND = '#3f3f46'
+export const TIP_INK = '#f4f4f5'

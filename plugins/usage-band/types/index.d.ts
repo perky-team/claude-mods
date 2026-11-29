@@ -4,6 +4,8 @@ export type Snapshot = {
   contextPercent: number | null
   fiveHour: Limit | null
   sevenDay: Limit | null
+  // When the limits were read from a response, ms since the epoch.
+  limitsAt: number | null
 }
 
 declare module 'claude-code' {

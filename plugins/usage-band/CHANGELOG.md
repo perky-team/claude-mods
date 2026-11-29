@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 - 2026-11-29
+
+- Sessions share the limits: each session leaves the limits its responses bring in the mod's store, and every session takes the newest reading from there every 30 seconds. An idle session no longer shows its own old figures while another one spends.
+- Limits no session has read for five minutes are drawn faded; in Claude Code Desktop the pointer on a limit tells how long ago it was read.
+- Resting the pointer on the compact button shows `/compact` beside it, laid over the row so nothing moves.
+
 ## 1.6.1 - 2026-11-29
 
 - In Claude Code Desktop the compact button showed its name, "Compact the conversation", instead of the box: a desktop button draws its label alone. The box is now the label on every surface. It is no longer colored, as a desktop button takes no color; the context bar beside it shows how full the context is.

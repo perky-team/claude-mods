@@ -477,6 +477,10 @@ test('the compact button is always there as a box, and compacts on a second pres
     const button = async () => (await ui.find({ type: 'Button' }))?.props
 
     expect(await button()).toMatchObject({ label: '\u{1F4E6}\uFE0E', plain: true })
+    // Under the pointer a card says /compact, hidden at rest and laid over the row.
+    const tip = (await ui.findAll({ type: 'Box' })).find(box => box.props.display === 'none')
+    expect(tip?.props).toMatchObject({ position: 'absolute', display: 'none' })
+    expect((await ui.find({ type: 'Text', text: '/compact' }))?.text).toBe('/compact')
     expect((await button())?.variant).toBeUndefined()
 
     // A first press only arms it and says what the check is for; the arming lapses.
@@ -503,4 +507,127 @@ test('the compact button is always there as a box, and compacts on a second pres
   expect(compactions).toBe(1)
   expect(toasts).toEqual(['Compaction waits for the turn to end', 'Compaction waits for the turn to end'])
   await busy.unmount()
+})
+
+test('limits not read for five minutes are drawn faded, with their age', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(Date.parse(fiveHourReset) - 2 * 60 * 60 * 1000)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  await $.session.measure({
+    context: { window: 200000, percent: 42 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 31, resetsAt: fiveHourReset },
+      { kind: 'seven_day', percentUsed: 87, resetsAt: sevenDayReset },
+    ],
+    changed: ['context', 'rateLimits'],
+  })
+
+  const faded = async (surface: 'terminal' | 'desktop') => {
+    const ui = await $.ui.mount({ ...BAND, surface })
+
+    if (surface === 'terminal') {
+      // The 5-hour figure's cells: dim once stale; the context's never.
+      const texts = await ui.findAll({ type: 'Text' })
+      const limit = texts.find(text => text.text === '31%')
+      // The context's figure begins "4" over its fill: 42% and 44% alike.
+      const context = texts.find(text => text.text === '4')
+      expect([limit?.text, context?.text]).toEqual(['31%', '4'])
+      const state = { limit: limit?.props.dimColor === true, context: context?.props.dimColor === true }
+      await ui.unmount()
+
+      return state
+    }
+
+    const source = String((await ui.find({ type: 'Svg' }))?.props.source)
+    await ui.unmount()
+
+    return { limit: source.includes('<g opacity="0.4">'), age: /read \d+ min ago/.exec(source)?.[0] ?? '' }
+  }
+
+  expect(await faded('terminal')).toEqual({ limit: false, context: false })
+  expect(await faded('desktop')).toEqual({ limit: false, age: '' })
+
+  // Five minutes on, still fresh; past them, faded.
+  await clock.advance(5 * 60 * 1000)
+  expect((await faded('terminal')).limit).toBe(false)
+  await clock.advance(60 * 1000 + 1)
+  expect(await faded('terminal')).toEqual({ limit: true, context: false })
+  expect(await faded('desktop')).toEqual({ limit: true, age: 'read 6 min ago' })
+
+  // A measure with no limits (context alone) keeps the old reading faded.
+  await $.session.measure({ context: { window: 200000, percent: 44 }, rateLimits: [], changed: ['context'] })
+  expect((await faded('terminal')).limit).toBe(true)
+
+  // A new reading brings them back.
+  await $.session.measure({
+    context: { window: 200000, percent: 44 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 33, resetsAt: fiveHourReset }],
+    changed: ['rateLimits'],
+  })
+  expect((await faded('desktop')).limit).toBe(false)
+})
+
+test('sessions share the freshest limits through the store', async ($, on) => {
+  const clock = mock.clock(on)
+  const minute = 60 * 1000
+  await clock.set(Date.parse(fiveHourReset) - 2 * 60 * minute)
+  // The mod's store, as the file every session reads.
+  const disk = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: disk.get(e.key) }))
+  on('store.set', (_, e) => {
+    disk.set(e.key, e.value)
+
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  // What this session last heard, before it started again: of unknown age.
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 200000, percent: 42 }, rateLimits: [{ kind: 'five_hour', percentUsed: 20, resetsAt: fiveHourReset }] },
+  }))
+  const shownFiveHour = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    // The 5-hour meter is the line's second part; its figure, the digits in it.
+    const line = (await ui.find({ type: 'Text', text: /◉/ }))?.text ?? ''
+    await ui.unmount()
+
+    return /\d+%/.exec(line.split('  ·  ')[1] ?? '')?.[0]
+  }
+
+  // Another session read 31% a minute ago: the starting session takes it.
+  const other = (percentUsed: number, at: number) => ({
+    fiveHour: { percentUsed, resetsAt: fiveHourReset },
+    sevenDay: { percentUsed: 87, resetsAt: sevenDayReset },
+    at,
+  })
+  disk.set('limits', other(31, (await clock.now()) - minute))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await shownFiveHour()).toBe('31%')
+  // Its own figures of unknown age are not written over the store's.
+  expect((disk.get('limits') as { fiveHour: { percentUsed: number } }).fiveHour.percentUsed).toBe(31)
+
+  // A response of its own, newer, goes to the store for the others.
+  await clock.advance(minute)
+  await $.session.measure({
+    context: { window: 200000, percent: 42 },
+    rateLimits: [
+      { kind: 'five_hour', percentUsed: 35, resetsAt: fiveHourReset },
+      { kind: 'seven_day', percentUsed: 88, resetsAt: sevenDayReset },
+    ],
+    changed: ['rateLimits'],
+  })
+  expect(await shownFiveHour()).toBe('35%')
+  expect(disk.get('limits')).toEqual({ ...other(35, await clock.now()), sevenDay: { percentUsed: 88, resetsAt: sevenDayReset } })
+
+  // Another session reads 40% later on: within 30 seconds this one shows it.
+  await clock.advance(minute)
+  disk.set('limits', other(40, await clock.now()))
+  await clock.advance(30 * 1000)
+  expect(await shownFiveHour()).toBe('40%')
+
+  // An older reading in the store does not replace a newer one here.
+  disk.set('limits', other(10, (await clock.now()) - 10 * minute))
+  await clock.advance(30 * 1000)
+  expect(await shownFiveHour()).toBe('40%')
 })

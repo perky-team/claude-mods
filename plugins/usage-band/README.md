@@ -32,7 +32,7 @@ From left to right:
 | Agents | How many subagents and teammates are still at work |
 | Commands | How many commands the session sent to the background are still running |
 
-The compact button is always there, beside the context bar that shows how full the context is. It asks before it acts: a first press turns it into `✓` for four seconds, and a second press within them compacts the conversation. While Claude is working the press compacts nothing and says so: a compaction runs between turns.
+The compact button is always there, beside the context bar that shows how full the context is; resting the pointer on it shows `/compact`. It asks before it acts: a first press turns it into `✓` for four seconds, and a second press within them compacts the conversation. While Claude is working the press compacts nothing and says so: a compaction runs between turns.
 
 Each bar carries its percent in the middle, so the row is no wider for it: dark over the filled part, in the bar's color over the empty part. In the terminal the figure takes the bar's middle cells (`███42%░░░░`), drawn inverse over the fill.
 
@@ -132,6 +132,8 @@ Requires Claude Code 2.1.319 or later.
 - Rate limits come from the last API response. Without a subscription there are none, and the limit bars stay empty.
 - The context fill appears after the first response of a session, and again after a compaction.
 - The limits are the account's, shared by every session; the context is the session's own.
+- The limits come with Claude's responses, not from the account itself: a mod has no way to ask the account. Each session leaves the newest reading in the mod's store and takes the newest one from there every 30 seconds, so every open session shows the same figures. They can still trail the app's own usage panel by a point or so, as a reading moves the row only when a limit moves a whole point.
+- Limits no session has read for five minutes are drawn faded: whatever was spent since, in a session without the mod or in claude.ai, is not in them. In Claude Code Desktop the pointer on a limit tells how long ago it was read.
 - A window whose reset has passed is drawn empty, with no pace and no time left, until the next response brings a new reading.
 - In the first minutes of a new 5-hour window the pace swings widely: a few points of use against almost no time passed.
 - Per-model limits are not reported to mods, so none is shown.
