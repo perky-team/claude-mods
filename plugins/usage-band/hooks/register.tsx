@@ -2,12 +2,11 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
-  BAR_CELLS,
   FIVE_HOURS_MS,
   WEEK_MS,
   barColor,
+  barRuns,
   countActive,
-  filledCells,
   endedTask,
   formatAgents,
   formatCommands,
@@ -195,12 +194,23 @@ export const register: Register = on => {
 
     // One Text of nested runs, so the whole band is one line: a bar is block
     // glyphs, then its pace and the time left until the reset in its color.
+    // The percent is written over the bar's middle cells: inverse over the
+    // fill, in the bar's color over the track.
     const meter = ({ percent, left, leftShare: share, pace }: Meter) => {
-      const filled = filledCells(percent)
+      const color = barColor(percent)
 
       return [
-        <Text color={barColor(percent)}>{'█'.repeat(filled)}</Text>,
-        <Text dimColor>{'░'.repeat(BAR_CELLS - filled)}</Text>,
+        ...barRuns(percent).map(part =>
+          part.label ? (
+            <Text color={color} bold inverse={part.filled}>
+              {part.text}
+            </Text>
+          ) : part.filled ? (
+            <Text color={color}>{part.text}</Text>
+          ) : (
+            <Text dimColor>{part.text}</Text>
+          ),
+        ),
         pace ? <Text color={paceColor(pace)}>{` ${formatPace(pace)}`}</Text> : null,
         left ? <Text color={share === null ? 'subtle' : leftColor(share)}>{` ${left}`}</Text> : null,
       ]

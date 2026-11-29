@@ -1,6 +1,6 @@
 // The usage band as one SVG document, for the surfaces that draw Svg.
 
-import { barColor, formatPace, paceColor } from './format'
+import { barColor, formatPace, formatPercent, paceColor } from './format'
 import type { Level, Pace } from './format'
 
 export type Meter = {
@@ -27,6 +27,8 @@ const GREEN: Rgb = [34, 197, 94]
 const AMBER: Rgb = [245, 158, 11]
 const RED: Rgb = [239, 68, 68]
 const GREY = '#8b93a1'
+// The percent where it stands over the fill.
+const INK = '#111827'
 export const BLUE = '#60a5fa'
 const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
 
@@ -60,6 +62,8 @@ const LIGHT: Readonly<Record<string, string>> = {
   [hex(RED)]: '#dc2626',
   [GREY]: '#6b7280',
   [BLUE]: '#2563eb',
+  // Over the darker fills of a light app the figure reads in white.
+  [INK]: '#ffffff',
 }
 
 const channel = (c: number): number => {
@@ -114,6 +118,9 @@ const twinned = (body: string): string =>
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}.s{stroke:var(--ls)}}</style>'
 
 const BAR = 96
+// Tall enough to hold the percent; the row is 22 high.
+const BAR_HEIGHT = 14
+const BAR_Y = 4
 // Between the parts of one meter, and on each side of a dot.
 const INNER = 8
 const AROUND_DOT = 11
@@ -125,6 +132,9 @@ const charWidth = (char: string): number =>
 
 export const textWidth = (text: string): number =>
   Math.round([...text].reduce((sum, char) => sum + charWidth(char), 0) * 10) / 10
+
+// The percent is drawn at 10 px, the other runs at 12.
+const labelWidth = (text: string): number => Math.round(textWidth(text) * (10 / 12) * 10) / 10
 
 const run = (x: number, y: number, text: string, color: string, anchor: 'start' | 'middle' = 'start'): string =>
   `<text x="${x}" y="${y}" text-anchor="${anchor}" textLength="${textWidth(text)}" lengthAdjust="spacing" ${FONT} font-size="12" font-weight="600" fill="${color}">${text}</text>`
@@ -177,14 +187,30 @@ export const barsSvg = (
     }
 
     const from = x
-    const fill = (BAR * clamp(meter.percent ?? 0)) / 100
-    let marks = `<rect x="${x}" y="7" width="${BAR}" height="8" rx="4" fill="${GREY}" fill-opacity="0.3"/>`
-
+    const color = HEX[barColor(meter.percent)]
     // A fill narrower than its own round caps would not draw as a bar.
-    marks +=
-      fill > 0
-        ? `<rect x="${x}" y="7" width="${Math.max(8, fill)}" height="8" rx="4" fill="${HEX[barColor(meter.percent)]}"/>`
-        : ''
+    const fill = meter.percent !== null && meter.percent > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(meter.percent)) / 100) : 0
+    let marks = `<rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
+
+    marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
+
+    // The percent in the middle of the bar, so the row keeps its width: in the
+    // bar's color over the track, and dark where the fill runs under it. The
+    // clip's id is made of what it clips, so two bands on one page agree.
+    if (meter.percent !== null) {
+      const label = formatPercent(meter.percent)
+      const id = `ub-fill-${Math.round(x * 10)}-${Math.round(fill * 10)}`
+      const text = (paint: string, clip: string) =>
+        `<text x="${x + BAR / 2}" y="${BAR_Y + 10}" text-anchor="middle" textLength="${labelWidth(label)}" lengthAdjust="spacing" ${FONT} font-size="10" font-weight="700" fill="${paint}"${clip}>${label}</text>`
+
+      marks += text(color, '')
+
+      if (fill > 0) {
+        marks += `<clipPath id="${id}"><rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}"/></clipPath>`
+        marks += text(INK, ` clip-path="url(#${id})"`)
+      }
+    }
+
     x += BAR
 
     if (meter.pace !== null) {
