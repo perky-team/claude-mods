@@ -263,3 +263,23 @@ export const barsSvg = (
     height,
   }
 }
+
+// The mark at the start of the row: a turning arc while the session works,
+// a check once nothing runs. The arc turns by SMIL, which a desktop's
+// interactive picture plays.
+export const activitySvg = (activity: 'working' | 'done', title: string): { source: string; width: number; height: number } => {
+  const size = 16
+  const height = 22
+  const mark =
+    activity === 'working'
+      ? `<circle cx="8" cy="11" r="5.5" fill="none" stroke="${GREY}" stroke-opacity="0.35" stroke-width="2"/>` +
+        `<path d="M8 5.5 A5.5 5.5 0 0 1 13.5 11" fill="none" stroke="${BLUE}" stroke-width="2" stroke-linecap="round">` +
+        `<animateTransform attributeName="transform" type="rotate" from="0 8 11" to="360 8 11" dur="1s" repeatCount="indefinite"/></path>`
+      : `<polyline points="3.5,11.5 6.8,14.8 12.5,7.5" fill="none" stroke="${HEX.success}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${height}" viewBox="0 0 ${size} ${height}">${STYLE}<g><title>${escape(title)}</title><rect width="${size}" height="${height}" fill="#000" fill-opacity="0"/>${twinned(mark)}</g></svg>`,
+    width: size,
+    height,
+  }
+}

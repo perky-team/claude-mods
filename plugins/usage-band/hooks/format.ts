@@ -3,11 +3,19 @@ import type { Limit, Snapshot } from '../types'
 type Window = { kind: string; percentUsed: number; resetsAt?: string }
 type Figures = { context: { percent?: number }; rateLimits: readonly Window[] }
 
+// The engine hands a limit's use as a whole number with the fraction dropped
+// (49 for 49.7), while the app's own usage panel shows the share rounded up
+// (50): measured side by side, the panel stood one point higher each time. A
+// whole number above zero is taken up one point to read as the panel does; a
+// figure with a fraction, should the engine hand one, is kept as it comes.
+export const panelPercent = (percentUsed: number): number =>
+  Number.isInteger(percentUsed) && percentUsed > 0 && percentUsed < 100 ? percentUsed + 1 : percentUsed
+
 const pick = (windows: readonly Window[], isIt: (kind: string) => boolean): Limit | null => {
   const found = windows.find(w => isIt(w.kind))
 
   return found
-    ? { percentUsed: found.percentUsed, resetsAt: found.resetsAt ?? null }
+    ? { percentUsed: panelPercent(found.percentUsed), resetsAt: found.resetsAt ?? null }
     : null
 }
 
@@ -242,3 +250,18 @@ export const COMPACT_WAITS = 'Compaction waits for the turn to end'
 export const COMPACT_TIP = '/compact'
 export const TIP_GROUND = '#3f3f46'
 export const TIP_INK = '#f4f4f5'
+
+// Whether the session is at work: a turn under way, or agents or commands of
+// its own still running in the background. Read from the session itself, not
+// from anything the model writes.
+export type Activity = 'working' | 'done'
+
+export const activityOf = (isTurn: boolean, agents: number, commands: number): Activity =>
+  isTurn || agents > 0 || commands > 0 ? 'working' : 'done'
+
+// The terminal's glyph for it, and what a pointer resting on it is told.
+export const ACTIVITY_GLYPH: Record<Activity, string> = { working: '◌', done: '✓' }
+export const ACTIVITY_TITLE: Record<Activity, string> = {
+  working: 'Working',
+  done: 'Done: no turn, agent or command is running',
+}

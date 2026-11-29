@@ -2,6 +2,11 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.0 - 2026-11-29
+
+- The row starts with the session's state: a turning arc while a turn runs or agents or commands of the session still work in the background, a check once nothing runs. It is read from the session itself, not from anything the model writes.
+- The limits read one point lower than the app's usage panel: the engine hands a mod a whole percent with the fraction dropped (49 for 49.7), the panel rounds up (50). A whole percent above zero and under 100 is now taken one point up, as the panel shows it; checked side by side four times.
+
 ## 1.7.0 - 2026-11-29
 
 - Sessions share the limits: each session leaves the limits its responses bring in the mod's store, and every session takes the newest reading from there every 30 seconds. An idle session no longer shows its own old figures while another one spends.
