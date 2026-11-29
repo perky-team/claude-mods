@@ -12,7 +12,7 @@ import {
   barColor,
   barRuns,
   countActive,
-  showsCompact,
+  compactColor,
   endedTask,
   formatAgents,
   formatCommands,
@@ -216,10 +216,10 @@ export const register: Register = on => {
     // Where the surface draws Svg, the band is one picture of rounded bars.
     // Its colors are fixed, not the theme's. The terminal's table has no Svg:
     // it keeps the line of glyphs below.
-    // Left of the context bar once the context is worth compacting: the
-    // glyph in the bar's color, a check while it waits for the second press.
+    // Always left of the context bar: the glyph in the bar's color, a check
+    // while it waits for the second press.
     const isArmed = await read($, armed)
-    const compact = showsCompact(figures.contextPercent, isArmed) ? (
+    const compact = (
       <Button
         key="compact"
         label={COMPACT_NAME}
@@ -227,11 +227,11 @@ export const register: Register = on => {
         {...(isArmed ? { variant: 'primary' as const } : {})}
         onPress={() => pressCompact($, e.props.isWorking)}
       >
-        <Text color={isArmed ? 'error' : barColor(figures.contextPercent)} bold>
+        <Text color={isArmed ? 'error' : compactColor(figures.contextPercent)} bold>
           {isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
         </Text>
       </Button>
-    ) : null
+    )
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table

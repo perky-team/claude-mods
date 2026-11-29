@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.6.0 - 2026-11-29
+
+- The compact button is always in the row, not only from 60% of the context; its box keeps the context bar's color, grey while the context has no figure yet.
+
 ## 1.5.0 - 2026-11-29
 
 - A compact button `📦︎` at the start of the row, left of the context bar, once the context is 60% full; it takes the context bar's color. It compacts the session as `/compact` does, on a second press within four seconds of the first (the button shows `✓` meanwhile); while a turn runs it compacts nothing and says so.
