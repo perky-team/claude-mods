@@ -243,7 +243,11 @@ export const endedTask = (text: string): string | null => /<task-id>([^<]+)<\/ta
 export const COMPACT_GLYPH = '\u{1F4E6}\uFE0E'
 export const COMPACT_ARMED_GLYPH = '✓'
 export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
-export const COMPACT_WAITS = 'Compaction waits for the turn to end'
+export const COMPACT_QUEUED = 'Compaction will run when this turn ends; press again to cancel'
+export const COMPACT_CANCELLED = 'Compaction cancelled'
+// The glyph while a compaction waits for the turn to end.
+export const COMPACT_QUEUED_GLYPH = '⏳\uFE0E'
+export const notCompacted = (why: string): string => `Not compacted: ${why}`
 
 // What a pointer resting on the compact button is shown, on a card of fixed
 // colors that read under a light and a dark theme alike.

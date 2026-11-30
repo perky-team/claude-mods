@@ -2,6 +2,11 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.1 - 2026-11-30
+
+- The compact button no longer refuses during a turn: confirmed while Claude works, it shows `⏳` and compacts once the turn ends; a press while it waits calls it off. Whether a turn runs is read from the turn's own start and end at the press, not from an older drawing.
+- A compaction the engine refuses says the engine's own reason, rather than always "Compaction waits for the turn to end".
+
 ## 1.8.0 - 2026-11-29
 
 - The row starts with the session's state: a turning arc while a turn runs or agents or commands of the session still work in the background, a check once nothing runs. It is read from the session itself, not from anything the model writes.

@@ -464,7 +464,15 @@ test('the compact button is always there as a box, and compacts on a second pres
   const clock = mock.clock(on)
   on('session.measure', (_, e) => ({ changed: e.changed }))
   let compactions = 0
+  let refuse = false
+  on('agent.list', () => ({ value: [] }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('session.compact', () => {
+    if (refuse) {
+      throw new Error('the conversation is too short to compact')
+    }
+
     compactions += 1
 
     return { messages: [{ role: 'user', text: 'The summary', toolUses: [] }] }
@@ -508,14 +516,46 @@ test('the compact button is always there as a box, and compacts on a second pres
     await ui.unmount()
   }
 
-  // While a turn runs the press compacts nothing and says why.
+  // Pressed during a turn: it waits for the turn's end, then compacts.
   toasts.length = 0
-  const busy = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface: 'terminal' })
+  // The turn is known from its own start, whatever an older drawing said.
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const busy = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await busy.press({ key: 'compact' })
   await busy.press({ key: 'compact' })
   expect(compactions).toBe(1)
-  expect(toasts).toEqual(['Compaction waits for the turn to end', 'Compaction waits for the turn to end'])
+  expect(toasts).toEqual(['Press ✓ again to compact the conversation', 'Compaction will run when this turn ends; press again to cancel'])
+  expect((await busy.find({ type: 'Button' }))?.props.label).toBe('⏳\uFE0E')
+  // A subagent's turn ending is not the main loop's.
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'a1', agentId: 'sub', reason: 'answer' })
+  await clock.advance(2000)
+  expect(compactions).toBe(1)
+  await $.turn.complete({ answer: 'FINISHED', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
+  await clock.advance(2000)
+  expect(compactions).toBe(2)
+  expect((await busy.find({ type: 'Button' }))?.props.label).toBe('\u{1F4E6}\uFE0E')
+
+  // Waiting, a press calls it off.
+  await $.turn.start({ text: 'more', turnId: 't2' })
+  await busy.press({ key: 'compact' })
+  await busy.press({ key: 'compact' })
+  await busy.press({ key: 'compact' })
+  expect(toasts.at(-1)).toBe('Compaction cancelled')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.advance(2000)
+  expect(compactions).toBe(2)
   await busy.unmount()
+
+  // A compaction the engine refuses says the engine's own reason.
+  refuse = true
+  toasts.length = 0
+  const idle = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await idle.press({ key: 'compact' })
+  await idle.press({ key: 'compact' })
+  // Whatever the engine says, not a word about waiting for a turn.
+  expect(toasts.at(-1)?.startsWith('Not compacted: ')).toBe(true)
+  expect(toasts.at(-1)?.includes('turn')).toBe(false)
+  await idle.unmount()
 })
 
 test('limits not read for five minutes are drawn faded, with their age', async ($, on) => {

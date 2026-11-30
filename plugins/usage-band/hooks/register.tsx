@@ -10,7 +10,10 @@ import {
   COMPACT_TIP,
   TIP_GROUND,
   TIP_INK,
-  COMPACT_WAITS,
+  COMPACT_CANCELLED,
+  COMPACT_QUEUED,
+  COMPACT_QUEUED_GLYPH,
+  notCompacted,
   FIVE_HOURS_MS,
   WEEK_MS,
   activityOf,
@@ -52,13 +55,35 @@ const agents = atom({ plugin: 'usage-band', key: 'agents' } as const, 0)
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
 // The compact button asks once more before it compacts: a first press arms it
-// for a few seconds, a second press within them compacts.
+// for a few seconds, a second press within them compacts. A compaction runs
+// between turns: pressed during one, it waits for its end, and a press while
+// it waits calls it off.
 const armed = atom({ plugin: 'usage-band', key: 'compactArmed' } as const, false)
+const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, false)
+// Whether the main loop's turn runs, from its own start and end: read at the
+// press, not from a drawing that may be older than the turn's end.
+const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
 const ARMED_MS = 4000
+// After the turn's end, before the compaction: the session settles first.
+const SETTLE_MS = 1000
 
-async function pressCompact($: EngineInterface, working: boolean): Promise<void> {
-  if (working) {
-    $.ui.toast(COMPACT_WAITS)
+async function runCompact($: EngineInterface): Promise<void> {
+  try {
+    const result = await $.session.compact()
+
+    if (result.skip !== undefined) {
+      $.ui.toast(notCompacted(result.skip))
+    }
+  } catch (error) {
+    // The engine's own reason, whatever it is.
+    $.ui.toast(notCompacted(error instanceof Error ? error.message : String(error)))
+  }
+}
+
+async function pressCompact($: EngineInterface): Promise<void> {
+  if (await read($, queued)) {
+    await update($, queued, () => false)
+    $.ui.toast(COMPACT_CANCELLED)
 
     return
   }
@@ -73,16 +98,14 @@ async function pressCompact($: EngineInterface, working: boolean): Promise<void>
 
   await update($, armed, () => false)
 
-  try {
-    const result = await $.session.compact()
+  if (await read($, inTurn)) {
+    await update($, queued, () => true)
+    $.ui.toast(COMPACT_QUEUED)
 
-    if (result.skip !== undefined) {
-      $.ui.toast(`Not compacted: ${result.skip}`)
-    }
-  } catch {
-    // Refused while a turn runs.
-    $.ui.toast(COMPACT_WAITS)
+    return
   }
+
+  await runCompact($)
 }
 
 async function dropCommand($: EngineInterface, id: string): Promise<void> {
@@ -188,9 +211,27 @@ export const register: Register = on => {
     return result
   })
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      await update($, inTurn, () => true)
+    }
+
+    return next(e)
+  })
+
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     await countAgents($)
+
+    if (e.agentId === undefined) {
+      await update($, inTurn, () => false)
+    }
+
+    // A compaction asked for during the main loop's turn runs once it ends.
+    if (e.agentId === undefined && (await read($, queued))) {
+      await update($, queued, () => false)
+      $.clock.after(SETTLE_MS, () => runCompact($))
+    }
 
     return result
   })
@@ -288,16 +329,17 @@ export const register: Register = on => {
     // desktop draws a Button's label alone, without color); the context bar
     // beside it shows how full the context is.
     const isArmed = await read($, armed)
+    const isQueued = await read($, queued)
     // Under the pointer a card names the command, laid over the row beside
     // the button so nothing moves: a band's card cannot rise above its row.
     const compact = (
       <Box key="compact-tip">
         <Button
           key="compact"
-          label={isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
+          label={isQueued ? COMPACT_QUEUED_GLYPH : isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
           plain
-          {...(isArmed ? { variant: 'primary' as const } : {})}
-          onPress={() => pressCompact($, e.props.isWorking)}
+          {...(isArmed || isQueued ? { variant: 'primary' as const } : {})}
+          onPress={() => pressCompact($)}
         />
         <Box position="absolute" left={4} top={0} display="none" hover={{ display: 'flex' }} backgroundColor={TIP_GROUND} paddingX={1}>
           <Text color={TIP_INK}>{COMPACT_TIP}</Text>
