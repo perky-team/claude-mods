@@ -460,22 +460,29 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect((picture.source.match(/fill="#[0-9a-f]{6}"/g) ?? []).length).toBe((picture.source.match(/--lf:/g) ?? []).length)
 })
 
-test('the compact button is always there as a box, and compacts on a second press', async ($, on) => {
+test('the compact button runs /compact on a second press', async ($, on) => {
   const clock = mock.clock(on)
   on('session.measure', (_, e) => ({ changed: e.changed }))
-  let compactions = 0
-  let refuse = false
   on('agent.list', () => ({ value: [] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('session.compact', () => {
-    if (refuse) {
-      throw new Error('the conversation is too short to compact')
+  // How the engine answers: /compact runs, or is refused; the direct call, as
+  // in a desktop's session, refused.
+  let commandRefused = ''
+  const ran: string[] = []
+  let direct = 0
+  on('command.run', (_, e) => {
+    if (commandRefused) {
+      throw new Error(commandRefused)
     }
 
-    compactions += 1
+    ran.push(e.command)
 
-    return { messages: [{ role: 'user', text: 'The summary', toolUses: [] }] }
+    return { text: 'Compacted' }
+  })
+  on('session.compact', () => {
+    direct += 1
+    throw new Error('usage-band: $.session.compact: not available in a headless (-p / SDK) session yet')
   })
   const toasts: string[] = []
   on('ui.toast', (_, e) => {
@@ -487,74 +494,57 @@ test('the compact button is always there as a box, and compacts on a second pres
   await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
 
   for (const surface of ['terminal', 'desktop'] as const) {
-    compactions = 0
+    ran.length = 0
     toasts.length = 0
     const ui = await $.ui.mount({ ...BAND, surface })
     // The glyph is the label: a desktop draws a Button's label alone.
     const button = async () => (await ui.find({ type: 'Button' }))?.props
 
     expect(await button()).toMatchObject({ label: '\u{1F4E6}\uFE0E', plain: true })
+    expect((await button())?.variant).toBeUndefined()
     // Under the pointer a card says /compact, hidden at rest and laid over the row.
     const tip = (await ui.findAll({ type: 'Box' })).find(box => box.props.display === 'none')
     expect(tip?.props).toMatchObject({ position: 'absolute', display: 'none' })
     expect((await ui.find({ type: 'Text', text: '/compact' }))?.text).toBe('/compact')
-    expect((await button())?.variant).toBeUndefined()
 
     // A first press only arms it and says what the check is for; the arming lapses.
     await ui.press({ key: 'compact' })
-    expect(compactions).toBe(0)
+    expect(ran).toEqual([])
     expect(await button()).toMatchObject({ label: '✓', variant: 'primary' })
     expect(toasts).toEqual(['Press ✓ again to compact the conversation'])
     await clock.advance(5000)
     expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
 
-    // Two presses close together compact once, and disarm.
+    // Two presses close together run /compact once, as the person would type it.
     await ui.press({ key: 'compact' })
     await ui.press({ key: 'compact' })
-    expect(compactions).toBe(1)
+    expect(ran).toEqual(['compact'])
     expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
     await ui.unmount()
   }
 
-  // Pressed during a turn: it waits for the turn's end, then compacts.
+  // During a turn it says the compaction waits for the turn's end, which the
+  // engine's queue of commands sees to.
   toasts.length = 0
-  // The turn is known from its own start, whatever an older drawing said.
   await $.turn.start({ text: 'go', turnId: 't1' })
   const busy = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await busy.press({ key: 'compact' })
   await busy.press({ key: 'compact' })
-  expect(compactions).toBe(1)
-  expect(toasts).toEqual(['Press ✓ again to compact the conversation', 'Compaction will run when this turn ends; press again to cancel'])
-  expect((await busy.find({ type: 'Button' }))?.props.label).toBe('⏳\uFE0E')
-  // A subagent's turn ending is not the main loop's.
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'a1', agentId: 'sub', reason: 'answer' })
-  await clock.advance(2000)
-  expect(compactions).toBe(1)
-  await $.turn.complete({ answer: 'FINISHED', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-  await clock.advance(2000)
-  expect(compactions).toBe(2)
-  expect((await busy.find({ type: 'Button' }))?.props.label).toBe('\u{1F4E6}\uFE0E')
-
-  // Waiting, a press calls it off.
-  await $.turn.start({ text: 'more', turnId: 't2' })
-  await busy.press({ key: 'compact' })
-  await busy.press({ key: 'compact' })
-  await busy.press({ key: 'compact' })
-  expect(toasts.at(-1)).toBe('Compaction cancelled')
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't2', reason: 'answer' })
-  await clock.advance(2000)
-  expect(compactions).toBe(2)
+  expect(toasts.at(-1)).toBe('Compaction will run when this turn ends')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
   await busy.unmount()
 
-  // A compaction the engine refuses says the engine's own reason.
-  refuse = true
+  // Both ways refused: the engine's reason, without the plugin's name twice.
+  commandRefused = 'usage-band: compact cannot run here'
   toasts.length = 0
   const idle = await $.ui.mount({ ...BAND, surface: 'terminal' })
   await idle.press({ key: 'compact' })
   await idle.press({ key: 'compact' })
-  // Whatever the engine says, not a word about waiting for a turn.
+  expect(direct).toBe(1)
+  // (A test's throwing hook is skipped: the reason is the kit's own here.)
   expect(toasts.at(-1)?.startsWith('Not compacted: ')).toBe(true)
-  expect(toasts.at(-1)?.includes('turn')).toBe(false)
+  expect(toasts.at(-1)?.includes('usage-band:')).toBe(false)
+  expect((await idle.find({ type: 'Button' }))?.props.label).toBe('\u{1F4E6}\uFE0E')
   await idle.unmount()
 })
 
