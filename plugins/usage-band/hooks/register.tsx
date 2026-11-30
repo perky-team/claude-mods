@@ -10,7 +10,6 @@ import {
   COMPACT_TIP,
   TIP_GROUND,
   TIP_INK,
-  COMPACT_CANCELLED,
   COMPACT_QUEUED,
   COMPACT_QUEUED_GLYPH,
   notCompacted,
@@ -55,35 +54,44 @@ const agents = atom({ plugin: 'usage-band', key: 'agents' } as const, 0)
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
 // The compact button asks once more before it compacts: a first press arms it
-// for a few seconds, a second press within them compacts. A compaction runs
-// between turns: pressed during one, it waits for its end, and a press while
-// it waits calls it off.
+// for a few seconds, a second press within them runs /compact.
 const armed = atom({ plugin: 'usage-band', key: 'compactArmed' } as const, false)
+// From the confirming press until the compaction is done or refused.
 const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, false)
 // Whether the main loop's turn runs, from its own start and end: read at the
 // press, not from a drawing that may be older than the turn's end.
 const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
 const ARMED_MS = 4000
-// After the turn's end, before the compaction: the session settles first.
-const SETTLE_MS = 1000
 
+const reasonOf = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).replace(/^usage-band:\s*/, '')
+
+// /compact as the person would type it: the engine queues it while a turn
+// runs and runs it once the session is idle, in a desktop's session too, where
+// `$.session.compact` is not available. Where the command is refused, the
+// direct call; where both are, the first refusal's reason.
 async function runCompact($: EngineInterface): Promise<void> {
   try {
-    const result = await $.session.compact()
+    await $.command.run({ command: 'compact' })
+  } catch (refused) {
+    try {
+      const result = await $.session.compact()
 
-    if (result.skip !== undefined) {
-      $.ui.toast(notCompacted(result.skip))
+      if (result.skip !== undefined) {
+        $.ui.toast(notCompacted(result.skip))
+      }
+    } catch {
+      $.ui.toast(notCompacted(reasonOf(refused)))
     }
-  } catch (error) {
-    // The engine's own reason, whatever it is.
-    $.ui.toast(notCompacted(error instanceof Error ? error.message : String(error)))
+  } finally {
+    await update($, queued, () => false)
   }
 }
 
 async function pressCompact($: EngineInterface): Promise<void> {
+  // Already asked for: it runs once the turn ends.
   if (await read($, queued)) {
-    await update($, queued, () => false)
-    $.ui.toast(COMPACT_CANCELLED)
+    $.ui.toast(COMPACT_QUEUED)
 
     return
   }
@@ -97,15 +105,14 @@ async function pressCompact($: EngineInterface): Promise<void> {
   }
 
   await update($, armed, () => false)
+  await update($, queued, () => true)
 
   if (await read($, inTurn)) {
-    await update($, queued, () => true)
     $.ui.toast(COMPACT_QUEUED)
-
-    return
   }
 
-  await runCompact($)
+  // Not awaited: a queued command resolves only once it has run.
+  void runCompact($)
 }
 
 async function dropCommand($: EngineInterface, id: string): Promise<void> {
@@ -225,12 +232,6 @@ export const register: Register = on => {
 
     if (e.agentId === undefined) {
       await update($, inTurn, () => false)
-    }
-
-    // A compaction asked for during the main loop's turn runs once it ends.
-    if (e.agentId === undefined && (await read($, queued))) {
-      await update($, queued, () => false)
-      $.clock.after(SETTLE_MS, () => runCompact($))
     }
 
     return result

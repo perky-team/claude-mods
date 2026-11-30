@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.2 - 2026-11-30
+
+- The compact button works in Claude Code Desktop: it runs `/compact` as you would type it, where the direct compaction call a mod has is not available (in Desktop's sessions it is refused: "not available in a headless (-p / SDK) session yet"). The direct call is kept only for where the command is refused.
+- During a turn the engine queues `/compact` until the session is idle; the button shows `⏳` until it has run. The cancel of 1.8.1 is gone with the mod's own queue.
+- A refusal's reason no longer carries the mod's name twice.
+
 ## 1.8.1 - 2026-11-30
 
 - The compact button no longer refuses during a turn: confirmed while Claude works, it shows `⏳` and compacts once the turn ends; a press while it waits calls it off. Whether a turn runs is read from the turn's own start and end at the press, not from an older drawing.
