@@ -37,7 +37,7 @@ The compact button is always there, beside the context bar that shows how full t
 
 Each bar carries its percent in the middle, so the row is no wider for it: dark over the filled part, in the bar's color over the empty part. In the terminal the figure takes the bar's middle cells (`███42%░░░░`), drawn inverse over the fill.
 
-In Claude Code Desktop, rest the pointer on a part of the row to read its exact figure: `Context 38%`, `5-hour limit 46% · resets 22:40 22.11`, `Weekly limit 61% · resets 07:00 25.11`, `Agents at work: 0`, `Background commands: 0`. The reset is given as the local time and date.
+In Claude Code Desktop, rest the pointer on a part of the row to read its exact figure: `Context 38%`, `5-hour limit 46% · resets 22:40 22.11`, `Weekly limit 61% · resets 07:00 25.11`, `Agents at work: 0`, `Background commands: 0`. The reset is given as the local time and date. The pace badge explains itself: `Pace: 12% ahead of an even spend`, the figure an even spend would be at by now against the real one, and, when the use runs ahead, `At this rate it runs out in 1h 20m, 1h 40m before the reset.` The time left gives the reset and says the limit then starts again from 0%.
 
 ### Colors
 

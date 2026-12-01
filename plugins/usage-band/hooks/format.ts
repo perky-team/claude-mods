@@ -220,6 +220,70 @@ export const paceColor = (pace: Pace): Level => {
   return points >= 10 ? 'error' : points > 0 ? 'warning' : 'success'
 }
 
+// A span of time in words: "2h 10m", "3d 4h", "45m".
+export const formatSpan = (ms: number): string => {
+  const minutes = Math.max(0, Math.round(ms / MINUTE_MS))
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  const mins = minutes % 60
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  }
+
+  return hours > 0 ? `${hours}h ${two(mins)}m` : `${mins}m`
+}
+
+// What the pace badge means, for a pointer resting on it: the use against an
+// even spend over the window, and when the limit runs out at this rate.
+export const paceTitle = (name: string, limit: Limit | null, length: number, now: number): string | undefined => {
+  const pace = windowPace(limit, length, now)
+  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
+
+  if (limit === null || pace === null || Number.isNaN(resetsAt)) {
+    return undefined
+  }
+
+  const points = Math.round(pace.delta)
+  const used = Math.round(limit.percentUsed)
+  const head =
+    points > 0
+      ? `Pace: ${points}% ahead of an even spend`
+      : points < 0
+        ? `Pace: ${-points}% under an even spend`
+        : 'Pace: on an even spend'
+  const plan = `Spread evenly over the window, the ${name} would be at ${Math.round(pace.expected)}% by now; it is at ${used}%.`
+  const elapsed = (pace.expected / 100) * length
+  const ahead = resetsAt - now
+  let rate = 'At this rate it lasts until the reset.'
+
+  if (used >= 100) {
+    rate = `Used up; it frees at the reset in ${formatSpan(ahead)}.`
+  } else if (used > 0 && elapsed > 0) {
+    const runsOut = ((100 - used) / used) * elapsed
+
+    if (runsOut < ahead) {
+      rate = `At this rate it runs out in ${formatSpan(runsOut)}, ${formatSpan(ahead - runsOut)} before the reset.`
+    }
+  }
+
+  return `${head}\n${plan}\n${rate}`
+}
+
+// What the time after the badge means, for a pointer resting on it.
+export const leftTitle = (name: string, limit: Limit | null, now: number): string | undefined => {
+  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
+
+  if (limit === null || Number.isNaN(resetsAt)) {
+    return undefined
+  }
+
+  return (
+    `Resets in ${formatSpan(resetsAt - now)}, at ${formatReset(limit.resetsAt)}: the ${name} starts again from 0%.\n` +
+    'The time turns from red to green as the reset comes near.'
+  )
+}
+
 // The statuses of an agent that is still at work, or about to be.
 const ACTIVE: readonly string[] = ['pending', 'running', 'waiting']
 

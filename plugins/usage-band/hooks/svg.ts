@@ -12,8 +12,11 @@ export type Meter = {
   leftShare: number | null
   // The use against an even plan, drawn as a badge after the bar; null for none.
   pace: Pace | null
-  // What a pointer resting on the meter is told, where the surface shows it.
+  // What a pointer resting on the bar is told, where the surface shows it.
   title?: string
+  // The same for the pace badge and for the time left.
+  paceTitle?: string
+  leftTitle?: string
   // A reading too old to trust: the meter is drawn faded.
   stale?: boolean
 }
@@ -190,7 +193,7 @@ export const barsSvg = (
       dot()
     }
 
-    const from = x
+    let from = x
     const color = HEX[barColor(meter.percent)]
     // A fill narrower than its own round caps would not draw as a bar.
     const fill = meter.percent !== null && meter.percent > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(meter.percent)) / 100) : 0
@@ -217,11 +220,20 @@ export const barsSvg = (
 
     x += BAR
 
+    // Each part answers the pointer with its own title; a faded meter fades
+    // every part.
+    const close = (title: string | undefined) => {
+      body += titled(title, from, x, height, meter.stale ? `<g opacity="${STALE_OPACITY}">${marks}</g>` : marks)
+      marks = ''
+    }
+
     if (meter.pace !== null) {
       const text = formatPace(meter.pace)
       const width = textWidth(text) + 14
       const color = HEX[paceColor(meter.pace)]
 
+      close(meter.title)
+      from = x
       x += INNER
       marks += `<rect x="${x}" y="2" width="${width}" height="18" rx="9" fill="${color}" fill-opacity="0.18"/>`
       marks += run(x + width / 2, 15, text, color, 'middle')
@@ -229,12 +241,15 @@ export const barsSvg = (
     }
 
     if (meter.left) {
+      close(meter.pace !== null ? meter.paceTitle : meter.title)
+      from = x
       x += INNER
       marks += run(x, 15.5, meter.left, meter.leftShare === null ? GREY : leftColor(meter.leftShare))
       x += textWidth(meter.left)
+      close(meter.leftTitle)
+    } else {
+      close(meter.pace !== null ? meter.paceTitle : meter.title)
     }
-
-    body += titled(meter.title, from, x, height, meter.stale ? `<g opacity="${STALE_OPACITY}">${marks}</g>` : marks)
   })
 
   for (const note of notes) {

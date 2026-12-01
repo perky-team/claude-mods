@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
+import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -124,6 +124,35 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   expect(picture).toBeTruthy()
   expect(await desktop.find({ type: 'Text', text: /▲/ })).toBeFalsy()
   await desktop.unmount()
+})
+
+test('the pace badge and the time left each say what they mean', async () => {
+  const reset = Date.parse(fiveHourReset)
+  // Two hours of the five gone.
+  const now = reset - 3 * 60 * 60 * 1000
+
+  expect(paceTitle('5-hour limit', { percentUsed: 60, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
+    'Pace: 20% ahead of an even spend\n' +
+      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 60%.\n' +
+      'At this rate it runs out in 1h 20m, 1h 40m before the reset.',
+  )
+  expect(paceTitle('5-hour limit', { percentUsed: 30, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
+    'Pace: 10% under an even spend\n' +
+      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 30%.\n' +
+      'At this rate it lasts until the reset.',
+  )
+  expect(paceTitle('5-hour limit', { percentUsed: 30, resetsAt: null }, FIVE_HOURS_MS, now)).toBe(undefined)
+  expect(leftTitle('5-hour limit', { percentUsed: 30, resetsAt: fiveHourReset }, now)?.startsWith('Resets in 3h 00m, at ')).toBe(true)
+  expect(formatSpan(5 * 24 * 60 * 60 * 1000 + 19 * 60 * 60 * 1000 + 3 * 60 * 1000)).toBe('5d 19h')
+  expect(formatSpan(45 * 60 * 1000)).toBe('45m')
+
+  const picture = barsSvg([
+    { percent: 60, left: '03:00', leftShare: 0.6, pace: { expected: 40, delta: 20 }, title: 'Bar', paceTitle: 'Badge', leftTitle: 'Time' },
+  ])
+
+  expect(picture.source.includes('<title>Bar</title>')).toBe(true)
+  expect(picture.source.includes('<title>Badge</title>')).toBe(true)
+  expect(picture.source.includes('<title>Time</title>')).toBe(true)
 })
 
 test('the time passed is the share of the window behind the clock', async () => {
