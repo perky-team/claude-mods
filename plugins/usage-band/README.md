@@ -121,6 +121,7 @@ claude plugin uninstall usage-band@perky-team
 | Where | Works | How it draws |
 | --- | --- | --- |
 | Claude Code Desktop, local sessions of the Code tab | Yes | One SVG picture with tooltips; darker colors under a light color scheme |
+| Claude mobile app (iOS, Android), in its Mods sheet | Yes | A row for each meter with its name (`ctx`, `5h`, `7d`); `ⓘ` opens what each part means, since a phone has no tooltips |
 | Terminal | Yes | One line of text glyphs in the theme's colors |
 | Mobile app | Not tested | |
 | VS Code chat panel | No | The mod runs, but the editor draws no row above the prompt |

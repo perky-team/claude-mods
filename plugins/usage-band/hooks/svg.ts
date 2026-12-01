@@ -19,6 +19,8 @@ export type Meter = {
   leftTitle?: string
   // A reading too old to trust: the meter is drawn faded.
   stale?: boolean
+  // A short name before the bar ("5h"), where nothing else says which it is.
+  label?: string
 }
 
 // A short plain note after the meters, such as "f15%"; grey unless colored.
@@ -131,6 +133,8 @@ const BAR_Y = 4
 // Between the parts of one meter, and on each side of a dot.
 const INNER = 8
 const AROUND_DOT = 11
+// The column a meter's name takes, so the bars of rows one under another line up.
+const LABEL = 24
 
 // A picture cannot measure its text, so each run is given the width it is to
 // take (`textLength`): what follows it then stands exactly where it is drawn.
@@ -195,9 +199,17 @@ export const barsSvg = (
 
     let from = x
     const color = HEX[barColor(meter.percent)]
+    let named = ''
+
+    if (meter.label) {
+      // Drawn at its own width: a short name needs no fixed run, its column is fixed.
+      named = `<text x="${x}" y="15.5" ${FONT} font-size="12" font-weight="600" fill="${GREY}">${meter.label}</text>`
+      x += Math.max(LABEL, textWidth(meter.label) + 6)
+    }
+
     // A fill narrower than its own round caps would not draw as a bar.
     const fill = meter.percent !== null && meter.percent > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(meter.percent)) / 100) : 0
-    let marks = `<rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
+    let marks = `${named}<rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
 
     marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
 

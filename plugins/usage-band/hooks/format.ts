@@ -270,6 +270,8 @@ export const paceTitle = (name: string, limit: Limit | null, length: number, now
   return `${head}\n${plan}\n${rate}`
 }
 
+export const LEFT_COLORS = 'The time turns from red to green as the reset comes near.'
+
 // What the time after the badge means, for a pointer resting on it.
 export const leftTitle = (name: string, limit: Limit | null, now: number): string | undefined => {
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
@@ -280,7 +282,7 @@ export const leftTitle = (name: string, limit: Limit | null, now: number): strin
 
   return (
     `Resets in ${formatSpan(resetsAt - now)}, at ${formatReset(limit.resetsAt)}: the ${name} starts again from 0%.\n` +
-    'The time turns from red to green as the reset comes near.'
+    LEFT_COLORS
   )
 }
 
@@ -314,6 +316,10 @@ export const notCompacted = (why: string): string => `Not compacted: ${why}`
 
 // What a pointer resting on the compact button is shown, on a card of fixed
 // colors that read under a light and a dark theme alike.
+// The mobile app has no pointer to rest on a part: a button opens these lines.
+export const EXPLAIN_GLYPH = 'ⓘ'
+export const EXPLAIN_FOOT = '✓ idle, ◌ working · robot: agents at work · terminal: background commands'
+
 export const COMPACT_TIP = '/compact'
 export const TIP_GROUND = '#3f3f46'
 export const TIP_INK = '#f4f4f5'

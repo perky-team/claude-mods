@@ -8,6 +8,9 @@ import {
   COMPACT_ARMED_GLYPH,
   COMPACT_GLYPH,
   COMPACT_TIP,
+  EXPLAIN_FOOT,
+  EXPLAIN_GLYPH,
+  LEFT_COLORS,
   TIP_GROUND,
   TIP_INK,
   COMPACT_QUEUED,
@@ -64,6 +67,8 @@ const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, fal
 // press, not from a drawing that may be older than the turn's end.
 const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
 const ARMED_MS = 4000
+// Whether the mobile app shows the lines that say what each part means.
+const explaining = atom({ plugin: 'usage-band', key: 'explaining' } as const, false)
 
 const reasonOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^usage-band:\s*/, '')
@@ -355,6 +360,53 @@ export const register: Register = on => {
         </Box>
       </Box>
     )
+
+    // A phone is narrow and has no pointer: each meter gets a row and a name,
+    // and a button opens what the tooltips say elsewhere.
+    if (e.surface === 'mobile' && 'Svg' in table) {
+      const { Svg } = table
+      const state = activitySvg(activity, ACTIVITY_TITLE[activity])
+      const NAMES = ['ctx', '5h', '7d']
+      const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
+      const isOpen = await read($, explaining)
+      const lines = [
+        `ctx · ${meters[0]!.title}: how full this conversation is; ${COMPACT_GLYPH} compacts it, pressed twice.`,
+        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(LEFT_COLORS)).map(t => `   ${t}`)]),
+        LEFT_COLORS,
+        EXPLAIN_FOOT,
+      ]
+
+      return (
+        <Box flexDirection="column">
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} width={state.width} height={state.height} />
+            {compact}
+            <Svg source={rows[0]!.source} alt={[meters[0]!.title, ...notes.map(n => n.title)].join(', ')} width={rows[0]!.width} height={rows[0]!.height} />
+            <Button
+              key="explain"
+              label={EXPLAIN_GLYPH}
+              plain
+              {...(isOpen ? { variant: 'primary' as const } : {})}
+              onPress={() => update($, explaining, open => !open)}
+            />
+          </Box>
+          {rows.slice(1).map((row, i) => (
+            <Box key={`limit-${i}`} paddingLeft={4}>
+              <Svg source={row.source} alt={meters[i + 1]!.title ?? ''} width={row.width} height={row.height} />
+            </Box>
+          ))}
+          {isOpen ? (
+            <Box key="explained" flexDirection="column">
+              {lines.map((line, i) => (
+                <Text key={`line-${i}`} dimColor={line.startsWith('   ')} wrap="wrap">
+                  {line.trim()}
+                </Text>
+              ))}
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
