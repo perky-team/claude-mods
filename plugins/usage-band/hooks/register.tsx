@@ -26,6 +26,8 @@ import {
   formatLeftDays,
   formatLeftHours,
   formatPace,
+  leftTitle,
+  paceTitle,
   formatPercent,
   formatReset,
   isStale,
@@ -302,6 +304,8 @@ export const register: Register = on => {
     const stale = isStale(figures.limitsAt, now)
     const said = (name: string, limit: typeof fiveHour) =>
       `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · resets ${formatReset(limit.resetsAt)}` : ''}${stale ? formatAge(figures.limitsAt, now) : ''}`
+    const aged = (title: string | undefined) =>
+      title === undefined || !stale ? title : `${title}\n${formatAge(figures.limitsAt, now).replace(/^ · /, 'Read ')}`
     const meters: Meter[] = [
       { percent: figures.contextPercent, left: '', leftShare: null, pace: null, title: `Context ${formatPercent(figures.contextPercent)}` },
       {
@@ -310,6 +314,8 @@ export const register: Register = on => {
         leftShare: leftShare(fiveHour, FIVE_HOURS_MS, now),
         pace: windowPace(fiveHour, FIVE_HOURS_MS, now),
         title: said('5-hour limit', fiveHour),
+        paceTitle: aged(paceTitle('5-hour limit', fiveHour, FIVE_HOURS_MS, now)),
+        leftTitle: aged(leftTitle('5-hour limit', fiveHour, now)),
         stale,
       },
       {
@@ -318,6 +324,8 @@ export const register: Register = on => {
         leftShare: leftShare(sevenDay, WEEK_MS, now),
         pace: windowPace(sevenDay, WEEK_MS, now),
         title: said('Weekly limit', sevenDay),
+        paceTitle: aged(paceTitle('weekly limit', sevenDay, WEEK_MS, now)),
+        leftTitle: aged(leftTitle('weekly limit', sevenDay, now)),
         stale,
       },
     ]
@@ -358,7 +366,7 @@ export const register: Register = on => {
           {compact}
           <Svg
             source={picture.source}
-            alt={[...meters, ...notes].map(part => part.title).join(', ')}
+            alt={[...meters.flatMap(m => [m.title, m.paceTitle, m.leftTitle]), ...notes.map(n => n.title)].filter(Boolean).join(', ')}
             isInteractive
             width={picture.width}
             height={picture.height}

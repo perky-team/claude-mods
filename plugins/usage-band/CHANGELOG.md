@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.9.0 - 2026-12-01
+
+- In Claude Code Desktop the pace badge and the time left have tooltips of their own. The badge says what the pace is (the use against an even spend over the window, with both figures) and, when the use runs faster than the window, when the limit runs out at this rate. The time says when the limit resets and that it then starts again from 0%.
+
 ## 1.8.2 - 2026-11-30
 
 - The compact button works in Claude Code Desktop: it runs `/compact` as you would type it, where the direct compaction call a mod has is not available (in Desktop's sessions it is refused: "not available in a headless (-p / SDK) session yet"). The direct call is kept only for where the command is refused.
