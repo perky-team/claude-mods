@@ -2,6 +2,11 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.10.0 - 2026-12-01
+
+- The mobile app gets a layout of its own. A phone is too narrow for one row and has no pointer for tooltips, so each meter gets a row and a short name (`ctx`, `5h`, `7d`), and an `ⓘ` button opens lines that say what every part means.
+- Terminal and Desktop are unchanged.
+
 ## 1.9.0 - 2026-12-01
 
 - In Claude Code Desktop the pace badge and the time left have tooltips of their own. The badge says what the pace is (the use against an even spend over the window, with both figures) and, when the use runs faster than the window, when the limit runs out at this rate. The time says when the limit resets and that it then starts again from 0%.

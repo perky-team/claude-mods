@@ -728,3 +728,46 @@ test('the row starts with the session at work or done, read from the session its
     await desktop.unmount()
   }
 })
+
+test('on a phone each meter has a row and a name, and a button says what they mean', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(Date.parse(fiveHourReset) - 3 * 60 * 60 * 1000)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { window: 200000, percent: 13 },
+      rateLimits: [
+        { kind: 'five_hour', percentUsed: 59, resetsAt: fiveHourReset },
+        { kind: 'seven_day', percentUsed: 28, resetsAt: sevenDayReset },
+      ],
+    },
+  }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const phone = await $.ui.mount({ ...BAND, surface: 'mobile' })
+  const pictures = (await phone.findAll({ type: 'Svg' })).map(svg => String(svg.props.source))
+  // The state mark, then the context with the notes, then one row for each limit.
+  expect(pictures).toHaveLength(4)
+  expect(pictures[1]!.includes('>ctx</text>')).toBe(true)
+  expect(pictures[2]!.includes('>5h</text>')).toBe(true)
+  expect(pictures[3]!.includes('>7d</text>')).toBe(true)
+  // Each row is narrow enough for a phone held upright.
+  expect(Math.max(...(await phone.findAll({ type: 'Svg' })).map(svg => Number(svg.props.width)))).toBeLessThan(300)
+  expect(await phone.find({ type: 'Text', text: /even spend/ })).toBeFalsy()
+
+  await phone.press({ key: 'explain' })
+  expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit 60%/ }))).toBeTruthy()
+  expect((await phone.find({ type: 'Text', text: /^Pace: 20% ahead of an even spend$/ }))).toBeTruthy()
+  expect((await phone.find({ type: 'Text', text: /^Resets in 3h 00m/ }))).toBeTruthy()
+
+  await phone.press({ key: 'explain' })
+  expect(await phone.find({ type: 'Text', text: /even spend/ })).toBeFalsy()
+  await phone.unmount()
+
+  // The desktop keeps its one row, with no button to explain.
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await desktop.findAll({ type: 'Svg' })).toHaveLength(2)
+  expect(await desktop.find({ key: 'explain' })).toBeFalsy()
+  await desktop.unmount()
+})
