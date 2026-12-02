@@ -46,6 +46,9 @@ export type Row = {
 
 // What the row's figures mean, in words, for the pointer's tooltip: the row
 // itself has none of the mod's own.
+// The warning of a suspect verdict that gave no reason: the row draws the mark.
+export const WARN_ONLY = '⚠'
+
 export const explain = (work: Watched, now: number): string[] => {
   const elapsed = now - work.startedAt
   const running = formatShort(elapsed)
@@ -71,7 +74,7 @@ export const explain = (work: Watched, now: number): string[] => {
   if (work.warn) {
     const silent = /^⏸ (.+)$/.exec(work.warn)?.[1]
 
-    lines.push(`Looks wrong: ${silent ? `no new output for ${silent}` : work.warn}`)
+    lines.push(`Looks wrong: ${silent ? `no new output for ${silent}` : work.warn === WARN_ONLY ? 'the watcher found it suspicious' : work.warn}`)
   }
 
   if (work.status) {
@@ -96,7 +99,8 @@ export const rowOf = (work: Watched, now: number): Row => {
     progress,
     time: progress?.text ?? formatShort(elapsed),
     status: work.status && work.status !== name ? work.status : '',
-    warn: work.warn ?? '',
+    // A warning with no reason is the mark alone.
+    warn: work.warn === WARN_ONLY ? '' : (work.warn ?? ''),
     tip: [...explain(work, now), head, work.tail ?? ''].filter(Boolean).join('\n'),
   }
 }
@@ -109,7 +113,9 @@ export const endedRowOf = (work: Ended): Row => {
     tone: work.ok ? 'ok' : work.stopped ? 'stopped' : 'bad',
     name: work.name,
     progress: null,
-    time: work.detail ? `${ran} · ${work.detail}` : ran,
+    // The row shows an exit code, which reads in any language; the engine's
+    // own word for a failure stays in the tooltip.
+    time: work.detail.startsWith('exit ') ? `${ran} · ${work.detail}` : ran,
     status: '',
     warn: '',
     tip: work.ok

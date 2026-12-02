@@ -15,7 +15,7 @@ While a background command or an agent runs, a row above the prompt says what ea
 A small model writes the line of each piece of work every few minutes, in the language you write in. When the work looks stuck or wrong, its row turns into a warning and the main model is woken to deal with it:
 
 ```
-⚠ ███41%░░░░ e2e part 4 · 11m / ~27m · ⏳16m — ⏸ 11m 0s
+⚠ ███41%░░░░ e2e part 4 · 11m / ~27m · ⏳16m — ⏸ 11m
 ```
 
 When the work ends, its row says how it ended, and a minute later it is gone:
@@ -44,7 +44,7 @@ The tooltip is in English, as the mod writes it; the row's own words come from t
 | `◆` | A service: a dev server, a watcher, meant to keep running |
 | `⚠` | Looks stuck or wrong; the main model was woken |
 | `✓` | Ended well |
-| `✗` | Failed, with its exit code where the engine gives one |
+| `✗` | Failed, with its exit code where the engine gives one; the engine's own word for a failure with no code is in the tooltip |
 | `■` | Stopped |
 
 The row has no words of the mod's own: `/ ~27m` is the usual time, `⏳16m` the time left by it, `+3m` the time past it, `⏸ 11m` how long the output has been silent.
@@ -76,9 +76,10 @@ a command goes to the background, or an agent starts
         │                   └──► a verdict: ok, or suspect with a reason
         │
         └─ suspect, or a task's output silent for 10 minutes
-                  ──► the row turns into a warning
+                  ──► that work's row turns into a warning (each piece of work
+                      that looks wrong gets its own)
                   ──► the main model gets a message with the facts and takes a turn,
-                      once for this state of the work
+                      once for this state of the work, one piece of work a look
                   ──► fine after all? the main model calls `acknowledge`,
                       and the watch stays quiet until the output moves again
         │
@@ -87,8 +88,8 @@ a command goes to the background, or an agent starts
 
 What the mod follows:
 
-- Commands the main session sends to the background with the Bash tool. A plain `sleep` is taken for a pacing timer and left alone.
-- Subagents and teammates, for as long as the engine lists them as pending, running or waiting.
+- Commands the main session sends to the background with the Bash tool, or moves there with ctrl+b. The mod learns of them after the call, so it never stands in the way of the move. A plain `sleep` is taken for a pacing timer and left alone.
+- Subagents and teammates the main session started, while the engine lists them as pending, running or waiting. An agent that handed its report back is shown as ended even while background work of its own keeps it listed as waiting; it is followed again only when a turn of its own starts. A teammate idle between turns shows as ended until its next turn.
 
 How the watcher knows what is normal:
 
@@ -103,7 +104,7 @@ Some work should end: a build, a test run, a deploy. Some is meant to keep runni
 A service is never raised for silence, only for errors in its output. While its output does not move, the watcher model is not asked about it at all, and the row shows its name and how long it runs:
 
 ```
-▸ 23.11 15:50 · Vite dev server · 1h 20m
+◆ Vite dev server · 1h 20m · ready on :5173
 ```
 
 ### One wake-up, and an answer back
@@ -113,7 +114,7 @@ The main model is woken over a piece of work once for one state of it: not again
 ```
 ⚠ task-watch · bz2atc6pn · Run the full e2e set for part 4
 silent 11m · running 11m of usual ~27m
-→ check it: wait, fix or stop · fine? mcp__task-watch__acknowledge("bz2atc6pn", service?)
+→ check it: wait, fix or stop · fine? mcp__task-watch__acknowledge with id: "bz2atc6pn" (service: true if it should keep running)
 ```
 
 When it finds the work fine, it answers the watch with the `acknowledge` tool, and the watch stays quiet about it until its output shows something new. How to answer a wake-up is in the tool's own description; nothing is added to the system prompt or to any rules.
@@ -160,7 +161,7 @@ Set them on the screen the install shows, or later in the plugin's configuration
 
 ## What it costs
 
-Every look is one request to the watcher model: a few thousand input tokens at most, and a reply capped at 300. With the defaults that is twelve small requests an hour while a task or an agent runs, and none for a service whose output does not move. They are billed to the session's own credentials and count toward the same limits as the rest of your use.
+Every look is one request to the watcher model: a few thousand input tokens at most, and a reply capped at 200 tokens plus 150 for each piece of work, at most 1,500. A watcher that does not answer within a minute is given up on for that look. With the defaults that is twelve small requests an hour while a task or an agent runs, and none for a service whose output does not move. They are billed to the session's own credentials and count toward the same limits as the rest of your use.
 
 A wake-up costs a turn of the main model. It happens only on a warning.
 
@@ -181,7 +182,7 @@ If the output of your commands may hold secrets, they are in what is sent. Nothi
 | --- | --- |
 | Claude Code Desktop, local sessions of the Code tab | Yes |
 | Terminal | Yes |
-| Mobile app | Not tested |
+| Mobile app | No: a phone viewing a Desktop session over Remote Control is not a surface mods draw on (measured) |
 | VS Code chat panel | The watch runs and can wake the main model, but the editor draws no row above the prompt |
 | Cloud sessions, WSL sessions of the desktop app | No: plugins do not load there |
 
@@ -194,7 +195,8 @@ Requires Claude Code 2.1.319 or later.
 - The first run of a command is compared with similar commands whose numbers differ (`build --shards 42` with `build --shards 8`); from its second run on, with its own.
 - A task that is quiet for a long time by design, such as a big download with no progress output, still looks stuck once. The main model can then call it fine with `acknowledge`; raise the stall time if such work is common.
 - The wake-up starts a turn once the session is idle. If the main model is in the middle of a long turn of its own, the message waits for that turn to end.
-- Commands started by a subagent are not followed, only the main session's own.
+- Commands started by a subagent are not followed, only the main session's own; nor are agents another agent or another mod started.
+- An agent has no output file: it is never raised for silence, only on the watcher's verdict, and after `acknowledge` again only once its last words change.
 - An output file past one megabyte is judged by its age alone: its end is not read.
 - After the session restarts, work that died with it may stay in the row until a look finds its agents gone; a dead command is dropped only by the engine's notice.
 

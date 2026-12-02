@@ -1,7 +1,7 @@
 {
   "name": "task-watch",
-  "version": "1.3.0",
-  "description": "Watches background commands and agents: a one-line status above the prompt every few minutes, written by a small model, and a wake-up for the main model when the work looks stuck or wrong",
+  "version": "1.4.0",
+  "description": "Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong",
   "author": {
     "name": "perky-team"
   },
@@ -12,13 +12,13 @@
     "intervalMinutes": {
       "type": "number",
       "title": "Check every (minutes)",
-      "description": "How often the background work is looked at and the status line rewritten",
+      "description": "How often the background work is looked at and each row's status rewritten",
       "default": 5
     },
     "model": {
       "type": "string",
       "title": "Watcher model",
-      "description": "The model that writes the status line and judges the work: an alias such as haiku, or a full model id",
+      "description": "The model that writes each row's status and judges the work: an alias such as haiku, or a full model id",
       "default": "haiku"
     },
     "stallMinutes": {
@@ -30,13 +30,13 @@
     "language": {
       "type": "string",
       "title": "Status language",
-      "description": "The language the status line is written in: auto follows the language of your own messages in the session, or name one, such as English",
+      "description": "The language the rows' statuses are written in: auto follows the language of your own messages in the session, or name one, such as English",
       "default": "auto"
     },
     "wake": {
       "type": "boolean",
       "title": "Wake the main model",
-      "description": "Send the main model a message when the work looks stuck or wrong; off, the warning stays in the status line alone",
+      "description": "Send the main model a message when the work looks stuck or wrong; off, the warning stays in the row alone",
       "default": true
     }
   }

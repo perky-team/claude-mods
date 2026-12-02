@@ -5,11 +5,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Ended, Watched } from '../types'
+import { WARN_ONLY } from './draw'
 import {
   ACTIVE,
   describe,
-  formatSpan,
+  formatShort,
   isOwnWords,
+  isSample,
   isService,
   isStalled,
   mayAlert,
@@ -17,7 +19,9 @@ import {
   needsWatcher,
   outcomeOf,
   outputAt,
+  outputPathIn,
   parseReport,
+  replyTokens,
   silentFor,
   sampleOf,
   systemPrompt,
@@ -25,12 +29,17 @@ import {
   usual,
   wakeText,
   withRun,
+  WATCHER_TIMEOUT_MS,
 } from './logic'
 import type { Durations, Facts, Settings } from './logic'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
 const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
 const sample = atom({ plugin: 'task-watch', key: 'sample' } as const, '')
+// Agents whose end was already shown. One that ended with background work of
+// its own still lists as waiting, which is not work at hand: it is followed
+// again only when a turn of its own starts.
+const settled = atom({ plugin: 'task-watch', key: 'settled' } as const, [])
 
 const DURATIONS = 'durations'
 const SAMPLE = 'sample'
@@ -56,6 +65,11 @@ export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt'
 // The work has ended: a good run goes on record, and its row says for a
 // minute how it ended: well, with an exit code, or stopped.
 export async function finish($: EngineInterface, id: string, status: string, exitCode: number | null = null): Promise<void> {
+  // An agent's end may come before any look followed it (a quick agent, a
+  // reload of the mod): it is settled all the same, so a list that still says
+  // waiting does not bring it back as new work.
+  await settle($, id)
+
   const work = (await read($, watched)).find(w => w.id === id)
 
   if (!work) {
@@ -77,6 +91,17 @@ export async function finish($: EngineInterface, id: string, status: string, exi
   await update($, ended, list => [...list.filter(e => e.id !== id), row])
 }
 
+// An id whose end was shown. Commands' ids land here too, which costs nothing:
+// only agents are looked up in it.
+async function settle($: EngineInterface, id: string): Promise<void> {
+  await update($, settled, list => (list.at(-1) === id ? list : [...list.filter(known => known !== id), id].slice(-200)))
+}
+
+// An agent that ended runs a turn again, woken by a message: it is work again.
+export async function resumed($: EngineInterface, agentId: string): Promise<void> {
+  await update($, settled, list => (list.includes(agentId) ? list.filter(id => id !== agentId) : list))
+}
+
 // Agents come and go without a call of the mod's own: the list is the truth.
 export async function syncAgents($: EngineInterface): Promise<void> {
   let agents: Awaited<ReturnType<EngineInterface['agent']['list']>>
@@ -88,11 +113,14 @@ export async function syncAgents($: EngineInterface): Promise<void> {
     return
   }
 
-  const active = agents.filter(agent => ACTIVE.includes(agent.status))
+  // The main loop's own agents, as with commands: not one an agent started,
+  // nor one another mod spawned for its own ends.
+  const active = agents.filter(agent => ACTIVE.includes(agent.status) && !agent.parentId && !agent.spawnedBy)
   const known = await read($, watched)
+  const done = await read($, settled)
 
   for (const agent of active) {
-    if (!known.some(w => w.id === agent.id)) {
+    if (!known.some(w => w.id === agent.id) && !done.includes(agent.id)) {
       await follow($, {
         kind: 'agent',
         id: agent.id,
@@ -136,12 +164,14 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
 
   try {
     if (work.kind === 'agent') {
-      const messages = await $.session.messages({ agentId: work.id })
+      const messages = await $.session.messages({ agentId: work.id, last: 20 })
 
       if (Array.isArray(messages)) {
         const spoken = [...messages].reverse().find(m => m.role === 'assistant' && m.text.trim())
 
         facts.last = tail(spoken?.text ?? '', 800)
+        // No file to date: words that changed since the last look are news.
+        facts.saidAt = work.tail !== undefined && facts.last.trim() !== '' && lastLines(facts.last, 5) !== work.tail ? now : null
       }
     } else if (work.outputPath) {
       const stat = await $.fs.stat(work.outputPath)
@@ -158,9 +188,44 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
   return facts
 }
 
+// Where a command's output goes, read from its result in the transcript: the
+// tool's answer says it in words, and a hook after the call sees no words.
+async function findOutputPaths($: EngineInterface, list: readonly Watched[]): Promise<void> {
+  const missing = list.filter(w => w.kind === 'command' && !w.outputPath && w.toolUseId)
+
+  if (missing.length === 0) {
+    return
+  }
+
+  let found: Record<string, string> = {}
+
+  try {
+    const rows = await $.session.messages({ last: 60 })
+
+    for (const row of Array.isArray(rows) ? rows : []) {
+      for (const result of row.toolResults ?? []) {
+        const work = missing.find(w => w.toolUseId === result.tool_use_id)
+        const path = work ? outputPathIn(result.text) : null
+
+        if (work && path) {
+          found = { ...found, [work.id]: path }
+        }
+      }
+    }
+  } catch {
+    return
+  }
+
+  if (Object.keys(found).length > 0) {
+    await update($, watched, all => all.map(w => (found[w.id] ? { ...w, outputPath: found[w.id]! } : w)))
+  }
+}
+
 // One look at the work: the line rewritten, the main model woken if need be.
-export async function check($: EngineInterface, settings: Settings): Promise<void> {
+async function check($: EngineInterface, settings: Settings): Promise<void> {
   await syncAgents($)
+
+  await findOutputPaths($, await read($, watched))
 
   const now = await $.clock.now()
   const list = await read($, watched)
@@ -185,13 +250,13 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
     let found = ''
 
     try {
-      const rows = await $.session.messages()
+      const rows = await $.session.messages({ last: 200 })
 
-      found = [...rows]
+      found = [...(Array.isArray(rows) ? rows : [])]
         .reverse()
         .filter(row => row.role === 'user' && isOwnWords(row.text))
         .map(row => sampleOf(row.text))
-        .find(text => /\p{L}{3}/u.test(text)) ?? ''
+        .find(isSample) ?? ''
     } catch {
       // No transcript to read.
     }
@@ -218,7 +283,8 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
         model: settings.model,
         system: systemPrompt(settings.language, await read($, sample)),
         prompt: asked.map(describe).join('\n\n---\n\n'),
-        maxTokens: 300,
+        maxTokens: replyTokens(asked.length),
+        timeoutMs: WATCHER_TIMEOUT_MS,
       })
 
       report = reply.isAnswered ? parseReport(reply.text) : null
@@ -241,18 +307,17 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
   const services = new Set(report?.services ?? [])
   const titles = report?.titles ?? {}
   const statuses = report?.statuses ?? {}
-  // An answer of the older shape gives one line for all: it is the line of
-  // the work when there is only one.
-  const statusOf = (id: string): string | undefined => statuses[id] ?? (asked.length === 1 && asked[0]!.watched.id === id ? statuses['*'] : undefined)
 
   await update($, watched, all =>
     all.map(w => {
       const seen = facts.find(f => f.watched.id === w.id)
       const changedAt = seen ? outputAt(seen, now) : null
-      const status = statusOf(w.id)
+      const status = statuses[w.id]
 
       return {
         ...w,
+        // The usual time as this look reckons it, which the row draws too.
+        ...(seen && w.kind === 'command' ? { usualMs: seen.usualMs } : {}),
         service: w.service === true || services.has(w.id),
         outputAt: changedAt ?? w.outputAt ?? 0,
         ...(titles[w.id] ? { title: titles[w.id] } : {}),
@@ -265,32 +330,53 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
   const known = await read($, watched)
   const current = (f: Facts): Facts => ({ ...f, watched: known.find(w => w.id === f.watched.id) ?? f.watched })
   const looked = facts.map(current)
-  const stalled = looked.filter(f => isStalled(f, settings.stallMs))
-  const longest = looked.reduce((a, b) => (b.elapsedMs > a.elapsedMs ? b : a))
-  const suspect = report?.verdict === 'suspect' ? (looked.find(f => f.watched.id === report?.subject) ?? longest) : null
-  const subject = stalled[0] ?? suspect
-  // The row draws silence as a glyph, in no language; the watcher's reason is
-  // in the person's language.
-  const why = stalled[0] ? `⏸ ${formatSpan(stalled[0].silentMs ?? 0)}` : (report?.reason ?? '')
-  // Work the main model said is fine stays quiet until its output moves again.
-  const ackedAt = subject?.watched.ackedAt ?? 0
-  const changedAt = subject ? outputAt(subject, now) : null
-  const isAccepted = ackedAt > 0 && !(changedAt !== null && changedAt > ackedAt)
-  const isWrong = subject !== null && !isAccepted
+  // What looks wrong: work silent for the stall time, in the row as ⏸ and its
+  // span; and the work the watcher named, with its reason. A name that matches
+  // nothing falls on the only work it was asked about, or on none.
+  const named = report?.verdict === 'suspect'
+    ? (looked.find(f => f.watched.id === report.subject) ?? (asked.length === 1 ? current(asked[0]!) : null))
+    : null
+  const wrong = new Map<string, { facts: Facts; why: string; wakeWhy: string }>()
 
-  // One warning at a time, on the work it is about.
+  for (const f of looked.filter(f => isStalled(f, settings.stallMs))) {
+    wrong.set(f.watched.id, { facts: f, why: `⏸ ${formatShort(f.silentMs ?? 0)}`, wakeWhy: silentFor(f.silentMs ?? 0) })
+  }
+
+  if (named && !wrong.has(named.watched.id)) {
+    wrong.set(named.watched.id, { facts: named, why: report?.reason || WARN_ONLY, wakeWhy: report?.reason || 'the watcher found it suspicious' })
+  }
+
+  // Work the main model said is fine stays quiet until its output moves again.
+  const accepted = (f: Facts): boolean => {
+    const ackedAt = f.watched.ackedAt ?? 0
+    const changedAt = outputAt(f, now)
+
+    return ackedAt > 0 && !(changedAt !== null && changedAt > ackedAt)
+  }
+  const open = [...wrong.values()].filter(w => !accepted(w.facts))
+  // A look with no report keeps the watcher's earlier warnings: it learned
+  // nothing new of them. Silence it can still tell.
+  const keep = report === null && asked.length > 0
+
   await update($, watched, all =>
-    all.map(w => ({ ...w, warn: isWrong && w.id === subject?.watched.id ? why || '⚠' : '' })),
+    all.map(w => {
+      const mine = open.find(o => o.facts.watched.id === w.id)
+      const earlier = keep && w.warn && !w.warn.startsWith('⏸') ? w.warn : ''
+
+      return { ...w, warn: mine ? mine.why : earlier }
+    }),
   )
 
-  if (subject !== null && isWrong && settings.wake && mayAlert(subject.watched, changedAt)) {
-    await update($, watched, all => all.map(w => (w.id === subject.watched.id ? { ...w, alertedAt: now } : w)))
-    // A turn of its own once the session is idle; not awaited, as it resolves
-    // only when that turn starts.
-    // The main model reads the reason in English where the row shows a glyph.
-    const reason = stalled[0] === subject ? silentFor(subject.silentMs ?? 0) : why
+  // One wake-up a look, about the first wrong work not yet raised in this
+  // state; others wait for the next look.
+  const raise = settings.wake ? open.find(o => mayAlert(o.facts.watched, outputAt(o.facts, now))) : undefined
 
-    void $.prompt.submit({ text: wakeText(subject, reason || 'the watcher found it suspicious') })
+  if (raise) {
+    await update($, watched, all => all.map(w => (w.id === raise.facts.watched.id ? { ...w, alertedAt: now } : w)))
+    // A turn of its own once the session is idle; not awaited, as it resolves
+    // only when that turn starts. The main model reads the reason in English
+    // where the row shows a glyph.
+    void $.prompt.submit({ text: wakeText(raise.facts, raise.wakeWhy) })
   }
 }
 
@@ -298,10 +384,14 @@ export async function check($: EngineInterface, settings: Settings): Promise<voi
 // until its output moves. Answers what the model reads back.
 export async function acknowledge($: EngineInterface, id: string, isServiceWork: boolean): Promise<string> {
   const now = await $.clock.now()
-  const known = (await read($, watched)).find(w => w.id === id)
+  const all = await read($, watched)
+  const known = all.find(w => w.id === id)
 
   if (!known) {
-    return `task-watch follows no work with id "${id}" now.`
+    const followed = all.map(w => `"${w.id}" (${w.label})`)
+    const head = id ? `task-watch follows no work with id "${id}" now.` : 'Give the id of the work, as the wake-up named it: { "id": "…" }.'
+
+    return `${head} ${followed.length > 0 ? `It follows: ${followed.join(', ')}.` : 'It follows nothing now: the work has ended, and its row goes by itself.'}`
   }
 
   await update($, watched, all =>
@@ -322,24 +412,34 @@ export async function clearStale($: EngineInterface): Promise<void> {
   })
 }
 
-// A look that is still under way is not overtaken by the next one.
+// A look that is still under way is not overtaken by the next one; one asked
+// for meanwhile (new work's first look) runs right after it.
 let isLooking = false
+let isAskedAgain = false
 
 // One guarded look: what the timer runs, and what runs soon after work starts.
 export async function look($: EngineInterface, settings: Settings): Promise<void> {
   if (isLooking) {
+    isAskedAgain = true
+
     return
   }
 
   isLooking = true
 
   try {
-    await check($, settings)
-  } catch (error) {
-    // A failed look leaves the line as it was; the next one tries again.
-    const said = error instanceof Error ? error.message : String(error)
+    do {
+      isAskedAgain = false
 
-    $.ui.log(`task-watch: a look at the work failed: ${said}`, { to: 'debug' })
+      try {
+        await check($, settings)
+      } catch (error) {
+        // A failed look leaves the line as it was; the next one tries again.
+        const said = error instanceof Error ? error.message : String(error)
+
+        $.ui.log(`task-watch: a look at the work failed: ${said}`, { to: 'debug' })
+      }
+    } while (isAskedAgain)
   } finally {
     isLooking = false
   }
@@ -348,7 +448,7 @@ export async function look($: EngineInterface, settings: Settings): Promise<void
 // The person's own message, kept as the sample of the language to write in,
 // for this session and as the fallback of the next.
 export async function remember($: EngineInterface, text: string): Promise<void> {
-  if (!/\p{L}{3}/u.test(text)) {
+  if (!isSample(text)) {
     return
   }
 
