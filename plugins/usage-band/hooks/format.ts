@@ -1,4 +1,6 @@
-import type { Limit, Snapshot } from '../types'
+import type { Cache, Limit, Snapshot } from '../types'
+
+export type { Cache }
 
 type Window = { kind: string; percentUsed: number; resetsAt?: string }
 type Figures = { context: { percent?: number }; rateLimits: readonly Window[] }
@@ -286,6 +288,51 @@ export const leftTitle = (name: string, limit: Limit | null, now: number): strin
   )
 }
 
+export const NO_CACHE: Cache = { read: 0, write: 0, plain: 0 }
+
+type CacheUsage = { input_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
+
+export const cacheOf = (usage: CacheUsage): Cache => ({
+  read: usage.cache_read_input_tokens,
+  write: usage.cache_creation_input_tokens,
+  plain: usage.input_tokens,
+})
+
+export const addCache = (a: Cache, b: Cache): Cache => ({ read: a.read + b.read, write: a.write + b.write, plain: a.plain + b.plain })
+
+const cacheTotal = (c: Cache): number => c.read + c.write + c.plain
+
+// The share of the input the cache served, 0 to 100; null with no input.
+export const cacheShare = (c: Cache | null): number | null =>
+  c === null || cacheTotal(c) === 0 ? null : (c.read / cacheTotal(c)) * 100
+
+// Most of a turn's input is the conversation so far, which the cache holds:
+// a low share means it lapsed and the turn paid for it again.
+export const cacheColor = (share: number): Level => (share >= 80 ? 'success' : share >= 50 ? 'warning' : 'error')
+
+// A count of tokens as people say it: "950", "9K", "188K", "2.1M".
+export const formatTokens = (n: number): string =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n)
+
+export const CACHE_GLYPH = '⛁'
+
+export const cacheTitle = (last: Cache | null, session: Cache): string => {
+  const share = cacheShare(last)
+
+  if (last === null || share === null) {
+    return 'Prompt cache: no turn has ended yet in this session.'
+  }
+
+  const whole = cacheShare(session)
+
+  return (
+    `Prompt cache: ${formatPercent(share)} of the last turn's input came from the cache ` +
+    `(${formatTokens(last.read)} read, ${formatTokens(last.write)} written, ${formatTokens(last.plain)} uncached).\n` +
+    (whole === null ? '' : `This session: ${formatPercent(whole)} (${formatTokens(session.read)} of ${formatTokens(cacheTotal(session))} input tokens).\n`) +
+    'Low means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more.'
+  )
+}
+
 // The statuses of an agent that is still at work, or about to be.
 const ACTIVE: readonly string[] = ['pending', 'running', 'waiting']
 
@@ -318,7 +365,7 @@ export const notCompacted = (why: string): string => `Not compacted: ${why}`
 // colors that read under a light and a dark theme alike.
 // The mobile app has no pointer to rest on a part: a button opens these lines.
 export const EXPLAIN_GLYPH = 'ⓘ'
-export const EXPLAIN_FOOT = '✓ idle, ◌ working · robot: agents at work · terminal: background commands'
+export const EXPLAIN_FOOT = '✓ idle, ◌ working · cylinder: prompt cache · robot: agents at work · terminal: background commands'
 
 export const COMPACT_TIP = '/compact'
 export const TIP_GROUND = '#3f3f46'

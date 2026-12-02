@@ -9,6 +9,13 @@ import {
   COMPACT_GLYPH,
   COMPACT_TIP,
   EXPLAIN_FOOT,
+  CACHE_GLYPH,
+  NO_CACHE,
+  addCache,
+  cacheColor,
+  cacheOf,
+  cacheShare,
+  cacheTitle,
   EXPLAIN_GLYPH,
   LEFT_COLORS,
   TIP_GROUND,
@@ -43,7 +50,7 @@ import {
   toSnapshot,
   windowPace,
 } from './format'
-import { BLUE, activitySvg, barsSvg, leftColor } from './svg'
+import { BLUE, HEX_LEVEL, activitySvg, barsSvg, leftColor } from './svg'
 import type { Meter, Note } from './svg'
 import type { Shared } from './format'
 
@@ -56,6 +63,8 @@ const agents = atom({ plugin: 'usage-band', key: 'agents' } as const, 0)
 
 // The ids of the commands the main loop sent to the background and that the
 // engine has not yet reported ended.
+// The prompt cache's share: the main loop's last turn, and the session's sum.
+const cache = atom({ plugin: 'usage-band', key: 'cache' } as const, { last: null, session: NO_CACHE })
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
 // The compact button asks once more before it compacts: a first press arms it
@@ -239,6 +248,14 @@ export const register: Register = on => {
 
     if (e.agentId === undefined) {
       await update($, inTurn, () => false)
+
+      const usage = result.usage ?? e.usage
+
+      if (usage !== undefined) {
+        const turn = cacheOf(usage)
+
+        await update($, cache, held => ({ last: turn, session: addCache(held.session, turn) }))
+      }
     }
 
     return result
@@ -301,7 +318,15 @@ export const register: Register = on => {
     // First in the row: whether the session is at work or done.
     const activity = activityOf(e.props.isWorking, working, running)
     // Always there, grey at zero and blue while any works.
+    const cached = await read($, cache)
+    const share = cacheShare(cached.last)
     const notes: Note[] = [
+      {
+        text: formatPercent(share),
+        icon: 'cache',
+        title: cacheTitle(cached.last, cached.session),
+        ...(share !== null ? { color: HEX_LEVEL[cacheColor(share)] } : {}),
+      },
       { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE } : {}) },
       { text: String(running), icon: 'commands', title: `Background commands: ${running}`, ...(running > 0 ? { color: BLUE } : {}) },
     ]
@@ -372,6 +397,7 @@ export const register: Register = on => {
       const lines = [
         `ctx · ${meters[0]!.title}: how full this conversation is; ${COMPACT_GLYPH} compacts it, pressed twice.`,
         ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(LEFT_COLORS)).map(t => `   ${t}`)]),
+        ...notes[0]!.title!.split('\n'),
         LEFT_COLORS,
         EXPLAIN_FOOT,
       ]
@@ -478,7 +504,9 @@ export const register: Register = on => {
           {notes.map(note => [
             dot,
             <Text color={note.color ?? 'subtle'}>
-              {note.icon === 'agents'
+              {note.icon === 'cache'
+                ? `${CACHE_GLYPH} ${note.text}`
+                : note.icon === 'agents'
                 ? formatAgents(Number(note.text))
                 : note.icon === 'commands'
                   ? formatCommands(Number(note.text))

@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.11.0 - 2026-12-02
+
+- A prompt cache figure after the weekly limit, behind a cylinder (`⛁` in the terminal): the share of the last turn's input that the prompt cache served, green from 80%, amber from 50%, red below. Its tooltip gives the tokens read, written and uncached, and the share over the session. Only the main conversation's turns count.
+
 ## 1.10.0 - 2026-12-01
 
 - The mobile app gets a layout of its own. A phone is too narrow for one row and has no pointer for tooltips, so each meter gets a row and a short name (`ctx`, `5h`, `7d`), and an `ⓘ` button opens lines that say what every part means.

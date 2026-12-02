@@ -8,8 +8,12 @@ export type Snapshot = {
   limitsAt: number | null
 }
 
+// The prompt cache's part of a turn's input, in tokens: read from the cache,
+// written to it, and sent with neither.
+export type Cache = { read: number; write: number; plain: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; compactArmed: boolean; compactQueued: boolean; inTurn: boolean; explaining: boolean }
+    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; compactArmed: boolean; compactQueued: boolean; inTurn: boolean; explaining: boolean; cache: { last: Cache | null; session: Cache } }
   }
 }
