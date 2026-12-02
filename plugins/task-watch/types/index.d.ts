@@ -14,8 +14,10 @@ export type Watched = {
   // When the main model was last woken over it; 0 for never.
   alertedAt: number
   // Meant to keep running (a dev server, a watcher): silence is no alarm.
-  // Absent in work followed before 1.1.0.
   service?: boolean
+  // The tool call that started a command: its result in the transcript names
+  // the output file.
+  toolUseId?: string
   // When the main model said it is fine; 0 or absent for never.
   ackedAt?: number
   // When its output last changed, as the last look saw it; 0 or absent for unknown.
@@ -25,7 +27,8 @@ export type Watched = {
   // The watcher's line on what it is doing now, in the person's language.
   status?: string
   // Why it looks wrong, when it does and the main model has not called it
-  // fine: the row draws it as a warning. Empty or absent otherwise.
+  // fine: the row draws it as a warning; `⚠` alone when the watcher gave no
+  // reason. Empty or absent otherwise.
   warn?: string
   // The usual time of earlier runs of a command, at its start; null for none.
   usualMs?: number | null
@@ -50,10 +53,10 @@ export type Ended = {
 declare module 'claude-code' {
   // The tool this mod gives the model, so its calls are typed.
   interface McpToolInputs {
-    'mcp__task-watch__acknowledge': { id: string; service?: boolean }
+    'mcp__task-watch__acknowledge': { id?: string; task_id?: string; taskId?: string; work_id?: string; service?: boolean }
   }
 
   interface PluginState {
-    'task-watch': { watched: Watched[]; ended: Ended[]; sample: string; tick: number }
+    'task-watch': { watched: Watched[]; ended: Ended[]; sample: string; tick: number; settled: string[] }
   }
 }

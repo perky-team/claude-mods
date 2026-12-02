@@ -2,6 +2,30 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 - 2026-12-02
+
+### Fixed
+
+- A task silent for the stall time no longer hides what the watcher finds wrong in other work: each piece of work that looks wrong gets its own warning, and the main model is woken over the first not yet raised in its state.
+- An agent that hands its report back while background work of its own still runs is shown as ended and stays so, even when its end comes before any look followed it. Before, the engine kept listing it as waiting, the mod took it for new work and followed it again from zero, and its row ran for hours after the agent was done. It is followed again only when a turn of its own starts.
+- The exit code is the last one in the notice's summary: a command whose description holds "exit code 2" no longer ends as failed. Several notices joined in one message each end their work.
+- A slash command or a short word such as "yes" no longer becomes the sample of your language.
+- An agent's changed last words count as new output: an `acknowledge` holds only until they change, and it can be raised again.
+- The watcher may write more when more work runs (200 tokens plus 150 for each piece, at most 1,500), and is waited for at most a minute. A look asked for while another runs, such as new work's first, runs right after it rather than being dropped.
+- A look that fails keeps the watcher's earlier warnings rather than clearing them; a suspect verdict that names no work warns of none when several run; one with no reason shows the mark alone, not "— ⚠".
+- `acknowledge` is loaded with the session, so a woken model calls it without looking it up; it takes the id under `task_id`, `taskId` or `work_id` too, and an unknown or missing id is answered with the ids the mod follows. The wake-up names the argument: `with id: "…"`.
+
+### Changed
+
+- Background commands and stops are read after the call (`PostToolUse`) rather than by a hook around it, which the engine says keeps a call from being moved to the background with ctrl+b. A command moved there with ctrl+b is followed too. The output file is found in the call's result in the transcript.
+- Only the main session's own agents are followed, as with commands: not those another agent or another mod started.
+- The row writes silence as `⏸ 11m`, as the wake-up does; a failure with no exit code keeps to its mark, its word moves to the tooltip. The usual time in the row is reckoned again at each look.
+- The plugin's description and options speak of a row per piece of work, not one status line.
+
+### Removed
+
+- The older one-line answer shape of the watcher, and the date stamp formatter left from 1.2.
+
 ## 1.3.0 - 2026-11-29
 
 - A row for each piece of work, not one line for all: its mark, its name, how long it runs, and the watcher's line on what it is doing, in your language.

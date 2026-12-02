@@ -42,24 +42,42 @@ export const outputPathIn = (text: string): string | null => {
   return found?.[1] ? found[1].replace(/[.,;]+$/, '') : null
 }
 
-// The task a background notification reports on, how it ended, and its exit
-// code where the notice gives one ("… completed (exit code 0)").
-export const notified = (text: string): { id: string; status: string; exitCode: number | null } | null => {
-  const id = /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim()
-  const code = /exit code (-?\d+)/.exec(text)?.[1]
+export type Notice = { id: string; status: string; exitCode: number | null }
 
-  return id
-    ? {
-        id,
-        status: /<status>([^<]+)<\/status>/.exec(text)?.[1]?.trim() ?? 'finished',
-        exitCode: code === undefined ? null : Number(code),
-      }
-    : null
+// One notice's task, how it ended, and its exit code: the engine writes the
+// code last in the summary ("… completed (exit code 0)"), so the last match
+// counts, not a number the command's own description may hold.
+const noticeOf = (block: string): Notice | null => {
+  const id = /<task-id>([^<]+)<\/task-id>/.exec(block)?.[1]?.trim()
+
+  if (!id) {
+    return null
+  }
+
+  const summary = /<summary>([\s\S]*?)<\/summary>/.exec(block)?.[1] ?? block
+  const codes = [...summary.matchAll(/exit code (-?\d+)/g)]
+  const code = codes.at(-1)?.[1]
+
+  return {
+    id,
+    status: /<status>([^<]+)<\/status>/.exec(block)?.[1]?.trim() ?? 'finished',
+    exitCode: code === undefined ? null : Number(code),
+  }
 }
+
+// Every task a prompt of notices reports on: the engine may join several.
+export const notices = (text: string): Notice[] => {
+  const blocks = text.split(/(?=<task-notification>)/).filter(block => block.includes('<task-id>'))
+
+  return blocks.map(noticeOf).filter((notice): notice is Notice => notice !== null)
+}
+
+// The first of them, or null.
+export const notified = (text: string): Notice | null => notices(text)[0] ?? null
 
 // How a piece of work ended, as its row says it: well, badly, or stopped. The
 // mark says which; `detail` adds the exit code, or the engine's own word for a
-// failure it gives no code for.
+// failure it gives no code for, which only the tooltip shows.
 export type Outcome = { ok: boolean; stopped: boolean; detail: string }
 
 export const outcomeOf = (status: string, exitCode: number | null): Outcome => {
@@ -182,15 +200,6 @@ export const formatSpan = (ms: number): string => {
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-const two = (n: number) => String(n).padStart(2, '0')
-
-// The local date and time of a look at the work: "22.11 14:35".
-export const formatStamp = (at: number): string => {
-  const d = new Date(at)
-
-  return `${two(d.getDate())}.${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`
-}
-
 // Whether a user row of the transcript is the person's own words: not a tool
 // result (no text) and not a notice the engine framed in tags or brackets.
 export const isOwnWords = (text: string): boolean => {
@@ -218,6 +227,11 @@ export const sampleOf = (text: string): string =>
     .trim()
     .slice(0, 200)
 
+// Whether a message of the person's says enough of their language to write
+// in: a slash command or a word such as "ok" or "yes" does not.
+export const isSample = (text: string): boolean =>
+  !text.trimStart().startsWith('/') && (text.match(/\p{L}/gu)?.length ?? 0) >= 8
+
 export const tail = (text: string, limit: number): string => (text.length > limit ? `…${text.slice(-limit)}` : text)
 
 // What the mod found out about one piece of work, for the watcher to read.
@@ -227,6 +241,9 @@ export type Facts = {
   usualMs: number | null
   // Since a command's output last changed; null when unknown.
   silentMs: number | null
+  // When the work's last words changed, for work with no output file (an
+  // agent): the last look's time when they differ from the look before.
+  saidAt?: number | null
   // The end of a command's output, or an agent's last words.
   last: string
   // Whether `usualMs` is of this very command, or of similar ones.
@@ -330,13 +347,8 @@ export const parseReport = (text: string): Report | null => {
       return null
     }
 
-    const { status, statuses, verdict, reason, subject, services, titles } = parsed as Record<string, unknown>
+    const { statuses, verdict, reason, subject, services, titles } = parsed as Record<string, unknown>
     const lines = textsById(statuses, 100)
-
-    // An answer of the older shape, one status for all the work.
-    if (Object.keys(lines).length === 0 && typeof status === 'string' && status.trim()) {
-      lines['*'] = oneLine(status, 100)
-    }
 
     if (Object.keys(lines).length === 0) {
       return null
@@ -360,8 +372,10 @@ export const parseReport = (text: string): Report | null => {
 export const isStalled = (facts: Facts, stallMs: number): boolean =>
   !isService(facts.watched) && facts.silentMs !== null && facts.silentMs >= stallMs && facts.elapsedMs >= stallMs
 
-// When the output last changed: `now` less the silence; null when unknown.
-export const outputAt = (facts: Facts, now: number): number | null => (facts.silentMs === null ? null : now - facts.silentMs)
+// When the output last changed: `now` less the silence, or when an agent's
+// last words changed; null when unknown.
+export const outputAt = (facts: Facts, now: number): number | null =>
+  facts.silentMs !== null ? now - facts.silentMs : (facts.saidAt ?? null)
 
 // The main model is woken over one piece of work once for one state of it: not
 // again until its output has changed since the last wake-up, and not after it
@@ -399,7 +413,7 @@ export const wakeText = (facts: Facts, why: string): string => {
   return [
     `⚠ task-watch · ${facts.watched.id} · ${facts.watched.label}`,
     `${why} · ${running}`,
-    `→ check it: wait, fix or stop · fine? ${ACK_TOOL_FULL}("${facts.watched.id}", service?)`,
+    `→ check it: wait, fix or stop · fine? ${ACK_TOOL_FULL} with id: "${facts.watched.id}" (service: true if it should keep running)`,
   ].join('\n')
 }
 
@@ -412,3 +426,10 @@ export const ACK_DESCRIPTION =
   'Answer a task-watch wake-up about a background command or agent. When woken, look at the work: if it is stuck or failing, wait, fix or stop it, and say so in a line or two. If it is fine (a server or watcher meant to keep running, or slow but healthy work), call this with its id, and service: true when it is meant to keep running until stopped; task-watch then stops raising it until its output shows something new. Never move the work out of the session to quiet the watch.'
 
 export const ACTIVE: readonly string[] = ['pending', 'running', 'waiting']
+
+// What the watcher may write: a line, a title and a share of the JSON for each
+// piece of work, within a bound.
+export const replyTokens = (works: number): number => Math.min(1500, 200 + 150 * works)
+
+// How long the watcher is waited for before the look gives up on it.
+export const WATCHER_TIMEOUT_MS = 60 * 1000

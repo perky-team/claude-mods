@@ -3,8 +3,8 @@ import type { Register } from 'claude-code'
 
 import { MARK, THEME, barRuns, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
-import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notified, outputPathIn, readSettings, sampleOf } from './logic'
-import { LINGER_MS, acknowledge, clearStale, finish, follow, look, remember, syncAgents } from './watch'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notices, readSettings, sampleOf } from './logic'
+import { LINGER_MS, acknowledge, clearStale, finish, follow, look, remember, resumed, syncAgents } from './watch'
 
 // The same values `watch.ts` writes: an atom is named where it is read.
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
@@ -37,78 +37,98 @@ export const register: Register = (on, options) => {
       }
     })
 
-    // The main model's way to answer a wake-up: the work is fine.
+    // The main model's way to answer a wake-up: the work is fine. Loaded with
+    // the session, so a woken model calls it without looking it up first; the
+    // id is checked by the hook, which also takes it under a guessed name.
     await $.tool.register({
       name: ACK_TOOL,
       description: ACK_DESCRIPTION,
+      isDeferred: false,
       inputSchema: {
         type: 'object',
         properties: {
           id: { type: 'string', description: 'The id task-watch gave for the work' },
           service: { type: 'boolean', description: 'True when the work is meant to keep running until stopped' },
         },
-        required: ['id'],
       },
     })
 
     return result
   })
 
+  // The id under the schema's name, or under a name a model guessed for it.
   on('tool.run', { tool: 'mcp__task-watch__acknowledge' }, async ($, e) => {
-    return { result: await acknowledge($, e.id, e.service === true) }
+    const input = asRecord(e)
+    const id = asText(input.id) || asText(input.task_id) || asText(input.taskId) || asText(input.work_id)
+
+    return { result: await acknowledge($, id, input.service === true) }
   })
 
-  // A command sent to the background is followed from the answer that says so.
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const answer = await next(e)
-    const input = asRecord(e)
-    const command = asText(input.command)
-    const result = asRecord(asRecord(answer).result)
-    const id = asText(result.backgroundTaskId)
-
-    // The main loop's own commands alone, and no pacing timer of the session's.
-    if (id && e.agentId === undefined && !isTimer(command)) {
-      await follow($, {
-        kind: 'command',
-        id,
-        label: asText(input.description) || command.slice(0, 60),
-        command,
-        outputPath: asText(result.backgroundOutputPath) || outputPathIn(asText(asRecord(answer).text)),
-      })
-      // The name the main model gave the work stands for a moment; then the
-      // watcher says in the person's language what is going on.
-      $.clock.after(FIRST_LOOK_MS, () => look($, settings))
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined) {
+      await resumed($, e.agentId)
     }
 
-    return answer
+    return next(e)
   })
 
-  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
-    const answer = await next(e)
-    const input = asRecord(e)
-    const id = asText(input.task_id) || asText(input.shell_id)
+  // A command sent to the background is followed from the answer that says
+  // so, read after the call: a hook around a Bash call would keep it from
+  // being moved to the background (ctrl+b), so the mod only listens here.
+  on('classic.PostToolUse', async ($, e, next) => {
+    const input = asRecord(e.tool_input)
+    const answer = asRecord(e.tool_response)
 
-    if (id) {
-      await finish($, id, 'stopped')
-      $.clock.after(LINGER_MS, () => clearStale($))
+    // The main loop's own calls alone.
+    if (e.agent_id === undefined && e.tool_name === 'Bash') {
+      const command = asText(input.command)
+      const id = asText(answer.backgroundTaskId)
+
+      // No pacing timer of the session's.
+      if (id && !isTimer(command)) {
+        await follow($, {
+          kind: 'command',
+          id,
+          label: asText(input.description) || command.slice(0, 60),
+          command,
+          outputPath: asText(answer.backgroundOutputPath) || null,
+          toolUseId: e.tool_use_id,
+        })
+        // The name the main model gave the work stands for a moment; then the
+        // watcher says in the person's language what is going on.
+        $.clock.after(FIRST_LOOK_MS, () => look($, settings))
+      }
     }
 
-    return answer
+    // A stop that ran: one refused or failed reaches no PostToolUse.
+    if (e.agent_id === undefined && e.tool_name === 'TaskStop') {
+      const id = asText(input.task_id) || asText(input.shell_id)
+
+      if (id) {
+        await finish($, id, 'stopped')
+        $.clock.after(LINGER_MS, () => clearStale($))
+      }
+    }
+
+    return next(e)
   })
 
   // The engine's own word that a background task ended.
   on('prompt.submit', async ($, e, next) => {
     // What the person typed, here or through Remote Control, says which
-    // language they read.
-    if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && sampleOf(e.text)) {
+    // language they read; a slash command says nothing of it.
+    if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.command) {
       await remember($, sampleOf(e.text))
     }
 
     if (e.origin.kind === 'task-notification') {
-      const done = notified(e.text)
+      const done = notices(e.text)
 
-      if (done) {
-        await finish($, done.id, done.status, done.exitCode)
+      for (const notice of done) {
+        await finish($, notice.id, notice.status, notice.exitCode)
+      }
+
+      if (done.length > 0) {
         $.clock.after(LINGER_MS, () => clearStale($))
       }
     }

@@ -3,6 +3,7 @@
 *~
 *.swp
 .mcpb-cache/
-.claude-plugin/types/
+.claude-plugin/types
+.claude/worktrees/
 __pycache__/
 *.pyc

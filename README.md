@@ -10,8 +10,8 @@ This repository is a plugin marketplace: add it once, then install any mod from 
 
 | Mod | What it does |
 | --- | --- |
-| [usage-band](plugins/usage-band) | A row above the prompt with the context fill, the 5-hour and weekly rate limits with their pace and the time left until each resets, and counts of the agents and background commands at work |
-| [task-watch](plugins/task-watch) | Watches background commands and agents: a one-line status above the prompt every few minutes, written by a small model, and a wake-up for the main model when the work looks stuck or wrong |
+| [usage-band](plugins/usage-band) | A row above the prompt: whether the session is at work, a compact button, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work |
+| [task-watch](plugins/task-watch) | Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong |
 
 ![The usage band](plugins/usage-band/docs/band.svg)
 
@@ -67,7 +67,7 @@ To release a change to a mod:
 2. Run `claude plugin validate plugins/<mod>` and `claude plugin test plugins/<mod>`.
 3. Raise `version` in `plugins/<mod>/.claude-plugin/plugin.json`: patch for a fix, minor for a new feature, major for a change that breaks stored state or options.
 4. Add an entry for the new version to `plugins/<mod>/CHANGELOG.md`.
-5. Commit, tag the commit `<mod>-v<version>`, and push the commit and the tag.
+5. Commit on a branch, open a pull request, and squash-merge it into `main`: the catalog serves what `main` holds.
 
 ## Adding a mod
 
