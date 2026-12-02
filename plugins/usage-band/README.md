@@ -30,6 +30,7 @@ From left to right:
 | Weekly bar | How much of the weekly rate limit is used |
 | Weekly pace | Use against an even plan for the week |
 | Weekly time left | Days, hours and minutes until the week resets: `2:07:15` |
+| Prompt cache `⛁` | The share of the last turn's input the prompt cache served; `—` before the first turn |
 | Agents | How many subagents and teammates are still at work |
 | Commands | How many commands the session sent to the background are still running |
 
@@ -45,11 +46,14 @@ In Claude Code Desktop, rest the pointer on a part of the row to read its exact 
 | --- | --- | --- | --- |
 | Bars | under 70% | from 70% | from 90% |
 | Pace | at or behind the plan | 1 to 9 points ahead | 10 points ahead or more |
+| Prompt cache | from 80% | from 50% | under 50% |
 | Time left | the reset is near | half the window is left | the whole window is ahead |
 
 The time left is colored in proportion, with no steps: every shade between the three stands for a share of the window still ahead.
 
 Under a light color scheme every color is drawn a shade darker, so it stays readable on a light ground; the pictures on this page switch the same way with your own scheme.
+
+The prompt cache figure counts the main conversation's turns only, not those of agents. Its tooltip gives the last turn's tokens read from the cache, written to it and sent uncached, and the share over the whole session. Most of a turn's input is the conversation so far, which the cache holds, so the figure is high while the cache lives; it drops when the cache lapsed (Claude idle for over five minutes, the model switched) and that turn cost more. The first turn of a session writes the cache and reads little, so it is low by nature.
 
 The agents mark, a robot head, and the commands mark, a terminal window, are grey at zero and blue while any is at work. A `sleep` the session starts as a pacing timer is not counted as a command.
 

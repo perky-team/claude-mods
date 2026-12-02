@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
+import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, weeklyPace, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTask, FIVE_HOURS_MS } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -115,7 +115,7 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   // The clock stands 3 days 12 hours before the weekly reset, and 21 h 40 min
   // before the five-hour one.
   expect((await terminal.find({ type: 'Text', text: /▲/ }))?.text).toBe(
-    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% 3:12:00  ·  ◉ 0  ·  ▣ 0',
+    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% 3:12:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
   await terminal.unmount()
 
@@ -277,7 +277,7 @@ test('figures the engine does not have yet show as a dash', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect((await ui.find({ type: 'Text', text: /░/ }))?.text).toBe('░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /░/ }))?.text).toBe('░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -298,10 +298,10 @@ test('the time left moves by itself, once a minute', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 02:00  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 02:00  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
 
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 01:59  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 01:59  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -322,7 +322,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /·/ }))?.text).toBe(
-    '███42%░░░░  ·  ░░░░░░░░░░  ·  ███88%███░ ▼ −11% 0:01:00  ·  ◉ 0  ·  ▣ 0',
+    '███42%░░░░  ·  ░░░░░░░░░░  ·  ███88%███░ ▼ −11% 0:01:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
 
   await ui.unmount()
@@ -330,7 +330,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
   // No session started here, so no minute timer runs: a new drawing reads the clock.
   await clock.advance(2 * 60 * 60 * 1000)
   const later = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await later.find({ type: 'Text', text: /·/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await later.find({ type: 'Text', text: /·/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await later.unmount()
 })
 
@@ -359,12 +359,12 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ◉ 2  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 2  ·  ▣ 0')
 
   // Both finish: the minute timer counts again and the note reads zero.
   list = list.map(agent => ({ ...agent, status: 'completed' }))
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 
   // The picture draws the agent mark itself and writes only the number.
@@ -770,4 +770,50 @@ test('on a phone each meter has a row and a name, and a button says what they me
   expect(await desktop.findAll({ type: 'Svg' })).toHaveLength(2)
   expect(await desktop.find({ key: 'explain' })).toBeFalsy()
   await desktop.unmount()
+})
+
+test('the prompt cache share of the last turn, with the session in its tooltip', async ($, on) => {
+  mock.clock(on)
+  on('turn.complete', (_, e) => ({ text: e.answer, ...(e.usage ? { usage: e.usage } : {}) }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.measure({ context: { window: 200000, percent: 10 }, rateLimits: [], changed: ['context'] })
+
+  const usage = (read: number, write: number, plain: number) => ({
+    input_tokens: plain,
+    output_tokens: 500,
+    cache_read_input_tokens: read,
+    cache_creation_input_tokens: write,
+    model: 'claude-opus-5-5',
+  })
+  const turn = async (id: string, u: ReturnType<typeof usage>, agentId?: string) => {
+    await $.turn.start({ text: 'go', turnId: id, ...(agentId ? { agentId } : {}) } as never)
+    await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: id, reason: 'answer', usage: u, ...(agentId ? { agentId } : {}) } as never)
+  }
+
+  const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await terminal.find({ type: 'Text', text: /^⛁/ }))?.text).toBe('⛁ —')
+
+  await turn('t1', usage(188000, 9000, 3000))
+  expect((await terminal.find({ type: 'Text', text: /^⛁/ }))?.text).toBe('⛁ 94%')
+  // A subagent's turn is not the conversation's.
+  await turn('a1', usage(0, 50000, 0), 'agent-1')
+  expect((await terminal.find({ type: 'Text', text: /^⛁/ }))?.text).toBe('⛁ 94%')
+  // The cache lapsed: the next turn writes it again.
+  await turn('t2', usage(0, 190000, 2000))
+  expect((await terminal.find({ type: 'Text', text: /^⛁/ }))?.text).toBe('⛁ 0%')
+  await terminal.unmount()
+
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  expect(picture.includes('<ellipse')).toBe(true)
+  expect(picture.includes('fill="#ef4444">0%<')).toBe(true)
+  expect(picture.includes('This session: 48% (188K of 392K input tokens).')).toBe(true)
+  await desktop.unmount()
+
+  expect(cacheShare(null)).toBe(null)
+  expect(cacheShare({ read: 0, write: 0, plain: 0 })).toBe(null)
+  expect(formatTokens(950)).toBe('950')
+  expect(formatTokens(2100000)).toBe('2.1M')
+  expect(cacheTitle(null, { read: 0, write: 0, plain: 0 })).toBe('Prompt cache: no turn has ended yet in this session.')
 })

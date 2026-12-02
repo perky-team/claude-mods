@@ -24,9 +24,10 @@ export type Meter = {
 }
 
 // A short plain note after the meters, such as "f15%"; grey unless colored.
-// An icon is drawn before the text: `agents` a small robot head, `commands` a
+// An icon is drawn before the text: `agents` a small robot head, `cache` a
+// cylinder, `commands` a
 // terminal window.
-export type Note = { text: string; color?: string; icon?: 'agents' | 'commands'; title?: string }
+export type Note = { text: string; color?: string; icon?: 'agents' | 'commands' | 'cache'; title?: string }
 
 type Rgb = readonly [number, number, number]
 
@@ -41,7 +42,7 @@ const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
 
 const hex = (rgb: Rgb): string => `#${rgb.map(c => Math.round(c).toString(16).padStart(2, '0')).join('')}`
 
-const HEX: Record<Level, string> = { success: hex(GREEN), warning: hex(AMBER), error: hex(RED) }
+export const HEX_LEVEL: Record<Level, string> = { success: hex(GREEN), warning: hex(AMBER), error: hex(RED) }
 
 const mix = (from: Rgb, to: Rgb, t: number): Rgb => [
   from[0] + (to[0] - from[0]) * t,
@@ -167,6 +168,12 @@ const commandMark = (x: number, color: string): string =>
   `<polyline points="${x + 3.4},8.6 ${x + 5.6},10.6 ${x + 3.4},12.6" fill="none" stroke="${color}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>` +
   `<line x1="${x + 7}" y1="12.8" x2="${x + 9.6}" y2="12.8" stroke="${color}" stroke-width="1.3" stroke-linecap="round"/>`
 
+// A cylinder, 13 wide, the sign of stored data: a top, a middle band, a base.
+const cacheMark = (x: number, color: string): string =>
+  `<ellipse cx="${x + 6.5}" cy="5.5" rx="5.6" ry="2.1" fill="none" stroke="${color}" stroke-width="1.4"/>` +
+  `<path d="M${x + 0.9} 5.5v9c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1v-9" fill="none" stroke="${color}" stroke-width="1.4"/>` +
+  `<path d="M${x + 0.9} 10c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1" fill="none" stroke="${color}" stroke-width="1.4"/>`
+
 // A robot head, 13 wide: an antenna, a rounded face, two eyes.
 const agentMark = (x: number, color: string): string =>
   `<line x1="${x + 6.5}" y1="3.6" x2="${x + 6.5}" y2="6" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>` +
@@ -198,7 +205,7 @@ export const barsSvg = (
     }
 
     let from = x
-    const color = HEX[barColor(meter.percent)]
+    const color = HEX_LEVEL[barColor(meter.percent)]
     let named = ''
 
     if (meter.label) {
@@ -242,7 +249,7 @@ export const barsSvg = (
     if (meter.pace !== null) {
       const text = formatPace(meter.pace)
       const width = textWidth(text) + 14
-      const color = HEX[paceColor(meter.pace)]
+      const color = HEX_LEVEL[paceColor(meter.pace)]
 
       close(meter.title)
       from = x
@@ -273,7 +280,7 @@ export const barsSvg = (
     let marks = ''
 
     if (note.icon !== undefined) {
-      marks += note.icon === 'agents' ? agentMark(x, color) : commandMark(x, color)
+      marks += note.icon === 'agents' ? agentMark(x, color) : note.icon === 'cache' ? cacheMark(x, color) : commandMark(x, color)
       x += AGENT_MARK + 5
     }
 
@@ -302,7 +309,7 @@ export const activitySvg = (activity: 'working' | 'done', title: string): { sour
       ? `<circle cx="8" cy="11" r="5.5" fill="none" stroke="${GREY}" stroke-opacity="0.35" stroke-width="2"/>` +
         `<path d="M8 5.5 A5.5 5.5 0 0 1 13.5 11" fill="none" stroke="${BLUE}" stroke-width="2" stroke-linecap="round">` +
         `<animateTransform attributeName="transform" type="rotate" from="0 8 11" to="360 8 11" dur="1s" repeatCount="indefinite"/></path>`
-      : `<polyline points="3.5,11.5 6.8,14.8 12.5,7.5" fill="none" stroke="${HEX.success}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+      : `<polyline points="3.5,11.5 6.8,14.8 12.5,7.5" fill="none" stroke="${HEX_LEVEL.success}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
 
   return {
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${height}" viewBox="0 0 ${size} ${height}">${STYLE}<g><title>${escape(title)}</title><rect width="${size}" height="${height}" fill="#000" fill-opacity="0"/>${twinned(mark)}</g></svg>`,
