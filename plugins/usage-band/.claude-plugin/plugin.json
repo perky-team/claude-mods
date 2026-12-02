@@ -1,7 +1,7 @@
 {
   "name": "usage-band",
-  "version": "1.11.0",
-  "description": "A row above the prompt with the context fill, the 5-hour and weekly rate limits with their pace and the time left until each resets, and counts of the agents and background commands at work",
+  "version": "1.12.0",
+  "description": "A row above the prompt: whether the session is at work, a compact button, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work",
   "author": { "name": "perky-team" },
   "license": "MIT",
   "repository": "https://github.com/perky-team/claude-mods",

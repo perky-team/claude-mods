@@ -22,6 +22,7 @@ import {
   TIP_INK,
   COMPACT_QUEUED,
   COMPACT_QUEUED_GLYPH,
+  COMPACT_RUNNING,
   notCompacted,
   FIVE_HOURS_MS,
   WEEK_MS,
@@ -29,7 +30,8 @@ import {
   barColor,
   barRuns,
   countActive,
-  endedTask,
+  endedTasks,
+  ageLine,
   formatAge,
   formatAgents,
   formatCommands,
@@ -40,8 +42,9 @@ import {
   paceTitle,
   formatPercent,
   formatReset,
-  isStale,
+  isFaded,
   isTimer,
+  leftLevel,
   leftShare,
   live,
   readShared,
@@ -50,7 +53,7 @@ import {
   toSnapshot,
   windowPace,
 } from './format'
-import { BLUE, HEX_LEVEL, activitySvg, barsSvg, leftColor } from './svg'
+import { BLUE, HEX_LEVEL, activitySvg, barsSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Shared } from './format'
 
@@ -61,10 +64,10 @@ const tick = atom({ plugin: 'usage-band', key: 'tick' } as const, 0)
 // Subagents and teammates still at work: they spend the limits in the background.
 const agents = atom({ plugin: 'usage-band', key: 'agents' } as const, 0)
 
-// The ids of the commands the main loop sent to the background and that the
-// engine has not yet reported ended.
 // The prompt cache's share: the main loop's last turn, and the session's sum.
 const cache = atom({ plugin: 'usage-band', key: 'cache' } as const, { last: null, session: NO_CACHE })
+// The ids of the commands the main loop sent to the background and that the
+// engine has not yet reported ended.
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
 // The compact button asks once more before it compacts: a first press arms it
@@ -76,6 +79,12 @@ const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, fal
 // press, not from a drawing that may be older than the turn's end.
 const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
 const ARMED_MS = 4000
+// A compaction whose command never settles does not hold the button for good.
+const QUEUED_MS = 5 * 60 * 1000
+// Each arming and each compaction carries a number of its own, so a timer
+// left from an earlier one changes nothing of a later one.
+let arming = 0
+let compaction = 0
 // Whether the mobile app shows the lines that say what each part means.
 const explaining = atom({ plugin: 'usage-band', key: 'explaining' } as const, false)
 
@@ -86,7 +95,7 @@ const reasonOf = (error: unknown): string =>
 // runs and runs it once the session is idle, in a desktop's session too, where
 // `$.session.compact` is not available. Where the command is refused, the
 // direct call; where both are, the first refusal's reason.
-async function runCompact($: EngineInterface): Promise<void> {
+async function runCompact($: EngineInterface, token: number): Promise<void> {
   try {
     await $.command.run({ command: 'compact' })
   } catch (refused) {
@@ -100,35 +109,52 @@ async function runCompact($: EngineInterface): Promise<void> {
       $.ui.toast(notCompacted(reasonOf(refused)))
     }
   } finally {
-    await update($, queued, () => false)
+    if (token === compaction) {
+      await update($, queued, () => false)
+    }
   }
 }
 
 async function pressCompact($: EngineInterface): Promise<void> {
-  // Already asked for: it runs once the turn ends.
+  // Already asked for: it runs once the turn ends, or runs now.
   if (await read($, queued)) {
-    $.ui.toast(COMPACT_QUEUED)
+    $.ui.toast((await read($, inTurn)) ? COMPACT_QUEUED : COMPACT_RUNNING)
 
     return
   }
 
   if (!(await read($, armed))) {
+    const token = ++arming
+
     await update($, armed, () => true)
-    $.clock.after(ARMED_MS, () => update($, armed, () => false))
+    $.clock.after(ARMED_MS, async () => {
+      if (token === arming) {
+        await update($, armed, () => false)
+      }
+    })
     $.ui.toast(COMPACT_AGAIN, { timeoutMs: ARMED_MS })
 
     return
   }
 
+  arming += 1
   await update($, armed, () => false)
+
+  const token = ++compaction
+
   await update($, queued, () => true)
+  $.clock.after(QUEUED_MS, async () => {
+    if (token === compaction) {
+      await update($, queued, () => false)
+    }
+  })
 
   if (await read($, inTurn)) {
     $.ui.toast(COMPACT_QUEUED)
   }
 
   // Not awaited: a queued command resolves only once it has run.
-  void runCompact($)
+  void runCompact($, token)
 }
 
 async function dropCommand($: EngineInterface, id: string): Promise<void> {
@@ -199,6 +225,13 @@ export const register: Register = on => {
     const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null }
     await update($, snapshot, () => figures)
     await adopt($)
+    // The compact button starts at rest: a press, a timer or a command of an
+    // earlier load is not this one's.
+    arming += 1
+    compaction += 1
+    await update($, armed, () => false)
+    await update($, queued, () => false)
+    await update($, inTurn, () => false)
 
     ticking?.cancel()
     ticking = $.clock.every(30 * 1000, async () => {
@@ -225,8 +258,20 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // /clear ends the conversation and goes on under a new session id with no
+  // session.start: the cache's figures and the context were the old one's.
+  on('session.end', async ($, e, next) => {
+    if (e.reason === 'clear') {
+      await update($, cache, () => ({ last: null, session: NO_CACHE }))
+      await update($, snapshot, held => (held === null ? held : { ...held, contextPercent: null }))
+    }
+
+    return next(e)
+  })
+
   // An agent is counted once it has started, and again when any turn ends: a
-  // subagent's own turn ending is how it finishes.
+  // subagent's own turn ending is how it finishes. The engine may list it as
+  // running for a moment after either, so each counts once more 2 s later.
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
     $.clock.after(2000, () => countAgents($))
@@ -245,6 +290,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     await countAgents($)
+    $.clock.after(2000, () => countAgents($))
 
     if (e.agentId === undefined) {
       await update($, inTurn, () => false)
@@ -262,37 +308,37 @@ export const register: Register = on => {
   })
 
   // A command sent to the background is counted from the answer that says so,
-  // until the engine's notification that it ended, or a stop.
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    const answer = await next(e)
-    const input = e as { command?: unknown }
-    const result = (answer as { result?: { backgroundTaskId?: unknown } }).result
-    const id = typeof result?.backgroundTaskId === 'string' ? result.backgroundTaskId : ''
-    const command = typeof input.command === 'string' ? input.command : ''
+  // until the engine's notification that it ended, or a stop. Read after the
+  // call, from PostToolUse: a tool.call or tool.run hook that may match Bash
+  // would turn off the move to the background (Ctrl+B) for it. A command moved
+  // there by Ctrl+B is answered with its task id too, and counted alike.
+  on('classic.PostToolUse', async ($, e, next) => {
+    // Absent on the main thread: a subagent's commands are its own.
+    if (e.agent_id === undefined) {
+      const input = (e.tool_input ?? {}) as { command?: unknown; task_id?: unknown; shell_id?: unknown }
 
-    if (id && e.agentId === undefined && !isTimer(command)) {
-      await update($, commands, ids => (ids.includes(id) ? ids : [...ids, id]))
+      if (e.tool_name === 'Bash') {
+        const response = e.tool_response as { backgroundTaskId?: unknown } | null | undefined
+        const id = typeof response?.backgroundTaskId === 'string' ? response.backgroundTaskId : ''
+        const command = typeof input.command === 'string' ? input.command : ''
+
+        if (id && !isTimer(command)) {
+          await update($, commands, ids => (ids.includes(id) ? ids : [...ids, id]))
+        }
+      } else if (e.tool_name === 'TaskStop') {
+        const id = typeof input.task_id === 'string' ? input.task_id : typeof input.shell_id === 'string' ? input.shell_id : ''
+
+        if (id) {
+          await dropCommand($, id)
+        }
+      }
     }
 
-    return answer
-  })
-
-  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
-    const answer = await next(e)
-    const input = e as { task_id?: unknown; shell_id?: unknown }
-    const id = typeof input.task_id === 'string' ? input.task_id : typeof input.shell_id === 'string' ? input.shell_id : ''
-
-    if (id) {
-      await dropCommand($, id)
-    }
-
-    return answer
+    return next(e)
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const id = e.origin.kind === 'task-notification' ? endedTask(e.text) : null
-
-    if (id) {
+    for (const id of e.origin.kind === 'task-notification' ? endedTasks(e.text) : []) {
       await dropCommand($, id)
     }
 
@@ -301,7 +347,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const figures = await read($, snapshot)
-    // Read for the redraw alone: the write once a minute brings the hook back.
+    // Read for the redraw alone: the write every 30 seconds brings the hook back.
     await read($, tick)
 
     if (e.props.hasSurvey || figures === null) {
@@ -320,22 +366,24 @@ export const register: Register = on => {
     // Always there, grey at zero and blue while any works.
     const cached = await read($, cache)
     const share = cacheShare(cached.last)
+    // The picture's colors are hex; the terminal's, theme keys.
     const notes: Note[] = [
       {
         text: formatPercent(share),
         icon: 'cache',
         title: cacheTitle(cached.last, cached.session),
-        ...(share !== null ? { color: HEX_LEVEL[cacheColor(share)] } : {}),
+        ...(share !== null ? { color: HEX_LEVEL[cacheColor(share)], ink: cacheColor(share) } : {}),
       },
-      { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE } : {}) },
-      { text: String(running), icon: 'commands', title: `Background commands: ${running}`, ...(running > 0 ? { color: BLUE } : {}) },
+      { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
+      { text: String(running), icon: 'commands', title: `Background commands: ${running}`, ...(running > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
     ]
-    // Limits not read for five minutes are drawn faded, their age in the title.
-    const stale = isStale(figures.limitsAt, now)
+    // Limits not read for five minutes, or of an unknown age, are drawn
+    // faded, their age in the title.
+    const stale = isFaded(figures, now)
     const said = (name: string, limit: typeof fiveHour) =>
       `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · resets ${formatReset(limit.resetsAt)}` : ''}${stale ? formatAge(figures.limitsAt, now) : ''}`
     const aged = (title: string | undefined) =>
-      title === undefined || !stale ? title : `${title}\n${formatAge(figures.limitsAt, now).replace(/^ · /, 'Read ')}`
+      title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now)}`
     const meters: Meter[] = [
       { percent: figures.contextPercent, left: '', leftShare: null, pace: null, title: `Context ${formatPercent(figures.contextPercent)}` },
       {
@@ -480,7 +528,7 @@ export const register: Register = on => {
           </Text>
         ) : null,
         left ? (
-          <Text color={share === null ? 'subtle' : leftColor(share)} dimColor={faded}>
+          <Text color={share === null ? 'subtle' : leftLevel(share)} dimColor={faded}>
             {` ${left}`}
           </Text>
         ) : null,
@@ -503,7 +551,7 @@ export const register: Register = on => {
           {meter(meters[2]!)}
           {notes.map(note => [
             dot,
-            <Text color={note.color ?? 'subtle'}>
+            <Text color={note.ink ?? 'subtle'}>
               {note.icon === 'cache'
                 ? `${CACHE_GLYPH} ${note.text}`
                 : note.icon === 'agents'

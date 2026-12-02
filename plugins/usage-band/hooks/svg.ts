@@ -23,11 +23,11 @@ export type Meter = {
   label?: string
 }
 
-// A short plain note after the meters, such as "f15%"; grey unless colored.
+// A short plain note after the meters, such as "94%"; grey unless colored.
 // An icon is drawn before the text: `agents` a small robot head, `cache` a
-// cylinder, `commands` a
-// terminal window.
-export type Note = { text: string; color?: string; icon?: 'agents' | 'commands' | 'cache'; title?: string }
+// cylinder, `commands` a terminal window. `color` is the picture's hex;
+// `ink`, the theme key the terminal draws the same note in.
+export type Note = { text: string; color?: string; ink?: string; icon?: 'agents' | 'commands' | 'cache'; title?: string }
 
 type Rgb = readonly [number, number, number]
 
@@ -140,7 +140,7 @@ const LABEL = 24
 // A picture cannot measure its text, so each run is given the width it is to
 // take (`textLength`): what follows it then stands exactly where it is drawn.
 const charWidth = (char: string): number =>
-  char >= '0' && char <= '9' ? 6.9 : char === ':' || char === ' ' ? 3.6 : char === '%' ? 10 : char === 'f' ? 4.6 : 7.6
+  char >= '0' && char <= '9' ? 6.9 : char === ':' || char === ' ' ? 3.6 : char === '%' ? 10 : 7.6
 
 export const textWidth = (text: string): number =>
   Math.round([...text].reduce((sum, char) => sum + charWidth(char), 0) * 10) / 10

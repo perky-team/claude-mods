@@ -21,12 +21,19 @@ const pick = (windows: readonly Window[], isIt: (kind: string) => boolean): Limi
     : null
 }
 
-export const toSnapshot = (figures: Figures, at: number): Snapshot => ({
-  contextPercent: figures.context.percent ?? null,
-  fiveHour: pick(figures.rateLimits, kind => kind === 'five_hour'),
-  sevenDay: pick(figures.rateLimits, kind => kind === 'seven_day'),
-  limitsAt: figures.rateLimits.length > 0 ? at : null,
-})
+// A reading counts as one of the limits only when it brings the 5-hour or the
+// weekly window: other kinds (a spend limit) say nothing of these two.
+export const toSnapshot = (figures: Figures, at: number): Snapshot => {
+  const fiveHour = pick(figures.rateLimits, kind => kind === 'five_hour')
+  const sevenDay = pick(figures.rateLimits, kind => kind === 'seven_day')
+
+  return {
+    contextPercent: figures.context.percent ?? null,
+    fiveHour,
+    sevenDay,
+    limitsAt: fiveHour !== null || sevenDay !== null ? at : null,
+  }
+}
 
 // The freshest limits any session read, kept in the mod's store, which every
 // session of the account reads from disk: an idle session takes what an active
@@ -47,10 +54,14 @@ export const readShared = (value: unknown): Shared | null => {
     : null
 }
 
-// The snapshot with the shared limits when they are the newer reading.
+// The snapshot with the shared limits when they are the newer reading, window
+// by window: a window the shared reading lacks keeps the session's own. A
+// shared reading with neither window is no reading of the limits at all.
 export const withShared = (snap: Snapshot, shared: Shared | null): Snapshot =>
-  shared !== null && (snap.limitsAt === null || shared.at > snap.limitsAt)
-    ? { ...snap, fiveHour: shared.fiveHour, sevenDay: shared.sevenDay, limitsAt: shared.at }
+  shared !== null &&
+  (shared.fiveHour !== null || shared.sevenDay !== null) &&
+  (snap.limitsAt === null || shared.at > snap.limitsAt)
+    ? { ...snap, fiveHour: shared.fiveHour ?? snap.fiveHour, sevenDay: shared.sevenDay ?? snap.sevenDay, limitsAt: shared.at }
     : snap
 
 // Limits are read from this session's own responses: past five minutes without
@@ -60,8 +71,27 @@ export const STALE_MS = 5 * 60 * 1000
 export const isStale = (limitsAt: number | null, now: number): boolean =>
   limitsAt !== null && now - limitsAt > STALE_MS
 
+// Limits a session holds from before it started (of its last response before
+// a resume, say) were read at no known time: they are drawn faded until a
+// reading of this session's, or a newer one from the store, replaces them.
+export const isUnread = (snap: Snapshot): boolean =>
+  snap.limitsAt === null && (snap.fiveHour !== null || snap.sevenDay !== null)
+
+// Whether the limits are drawn faded: too old, or of an unknown age.
+export const isFaded = (snap: Snapshot, now: number): boolean => isStale(snap.limitsAt, now) || isUnread(snap)
+
+export const NOT_READ = 'not read in this session yet'
+
+// The age of the limits, after their figure: " · read 6 min ago".
 export const formatAge = (limitsAt: number | null, now: number): string =>
-  limitsAt === null ? '' : ` · read ${Math.floor((now - limitsAt) / 60000)} min ago`
+  limitsAt === null ? ` · ${NOT_READ}` : ` · read ${Math.floor((now - limitsAt) / 60000)} min ago`
+
+// The same as a line of a tooltip of its own: "Read 6 min ago".
+export const ageLine = (limitsAt: number | null, now: number): string => {
+  const said = formatAge(limitsAt, now).slice(' · '.length)
+
+  return said.charAt(0).toUpperCase() + said.slice(1)
+}
 
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -119,8 +149,9 @@ export const barRuns = (percent: number | null): BarRun[] => {
 // How loud a figure is drawn, as theme keys.
 export type Level = 'success' | 'warning' | 'error'
 
+// By the figure as written: 69.5 reads "70%" and is amber.
 export const barColor = (percent: number | null): Level => {
-  const p = percent ?? 0
+  const p = Math.round(percent ?? 0)
 
   return p >= 90 ? 'error' : p >= 70 ? 'warning' : 'success'
 }
@@ -204,8 +235,6 @@ export const windowPace = (limit: Limit | null, length: number, now: number): Pa
   return { expected, delta: limit.percentUsed - expected }
 }
 
-export const weeklyPace = (sevenDay: Limit | null, now: number): Pace | null => windowPace(sevenDay, WEEK_MS, now)
-
 export const formatPace = (pace: Pace): string => {
   const points = Math.round(pace.delta)
 
@@ -274,6 +303,10 @@ export const paceTitle = (name: string, limit: Limit | null, length: number, now
 
 export const LEFT_COLORS = 'The time turns from red to green as the reset comes near.'
 
+// The terminal draws the time left in three theme colors rather than a
+// gradient: green in the last third of the window, red in the first.
+export const leftLevel = (share: number): Level => (share < 1 / 3 ? 'success' : share < 2 / 3 ? 'warning' : 'error')
+
 // What the time after the badge means, for a pointer resting on it.
 export const leftTitle = (name: string, limit: Limit | null, now: number): string | undefined => {
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
@@ -310,9 +343,14 @@ export const cacheShare = (c: Cache | null): number | null =>
 // a low share means it lapsed and the turn paid for it again.
 export const cacheColor = (share: number): Level => (share >= 80 ? 'success' : share >= 50 ? 'warning' : 'error')
 
-// A count of tokens as people say it: "950", "9K", "188K", "2.1M".
+// A count of tokens as people say it: "950", "9K", "188K", "2.1M". A count
+// that rounds to a thousand thousands is written in millions: "1M", not "1000K".
 export const formatTokens = (n: number): string =>
-  n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n)
+  Math.round(n / 1000) >= 1000
+    ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`
+    : n >= 1000
+      ? `${Math.round(n / 1000)}K`
+      : String(n)
 
 export const CACHE_GLYPH = '⛁'
 
@@ -349,7 +387,11 @@ export const formatCommands = (count: number): string => `▣ ${count}`
 export const isTimer = (command: string): boolean => /^\s*sleep\s+[\d.]+[smhd]?\s*$/.test(command)
 
 // The id of the background task a notification of the engine's reports ended.
-export const endedTask = (text: string): string | null => /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1]?.trim() ?? null
+export const endedTask = (text: string): string | null => endedTasks(text)[0] ?? null
+
+// Every task a prompt of notices reports ended: the engine may join several.
+export const endedTasks = (text: string): string[] =>
+  [...text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map(found => found[1]!.trim()).filter(Boolean)
 
 // The compact button: a box, as an archive, at rest; a check once armed. The
 // variation selector asks for the plain glyph over the colored emoji.
@@ -357,16 +399,18 @@ export const COMPACT_GLYPH = '\u{1F4E6}\uFE0E'
 export const COMPACT_ARMED_GLYPH = '✓'
 export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
 export const COMPACT_QUEUED = 'Compaction will run when this turn ends'
+// A press while a compaction already runs, with no turn to wait for.
+export const COMPACT_RUNNING = 'Compacting the conversation…'
 // The glyph while a compaction waits for the turn to end.
 export const COMPACT_QUEUED_GLYPH = '⏳\uFE0E'
 export const notCompacted = (why: string): string => `Not compacted: ${why}`
 
-// What a pointer resting on the compact button is shown, on a card of fixed
-// colors that read under a light and a dark theme alike.
 // The mobile app has no pointer to rest on a part: a button opens these lines.
 export const EXPLAIN_GLYPH = 'ⓘ'
-export const EXPLAIN_FOOT = '✓ idle, ◌ working · cylinder: prompt cache · robot: agents at work · terminal: background commands'
+export const EXPLAIN_FOOT = 'check: idle, turning arc: working · cylinder: prompt cache · robot: agents at work · terminal: background commands'
 
+// What a pointer resting on the compact button is shown, on a card of fixed
+// colors that read under a light and a dark theme alike.
 export const COMPACT_TIP = '/compact'
 export const TIP_GROUND = '#3f3f46'
 export const TIP_INK = '#f4f4f5'

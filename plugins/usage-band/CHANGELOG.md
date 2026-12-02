@@ -2,6 +2,20 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.12.0 - 2026-12-02
+
+- Several notices joined in one message each end their command in the count, not only the first.
+- Background commands are counted from the engine's PostToolUse event, no longer from a hook on the Bash call: a hook that may match a tool turns off the move to the background (Ctrl+B) for it. A command you move there with Ctrl+B is counted too; a subagent's command is not.
+- After a subagent's turn ends the agents are counted again 2 seconds later, as after a spawn, rather than up to 30 seconds later.
+- `/clear` starts the prompt cache figure and the context bar over.
+- Limits a starting session holds from before are drawn faded, and the pointer says they were not read in this session yet. A stale limit's tooltip said "Read read 6 min ago"; it says "Read 6 min ago".
+- A reading with neither the 5-hour nor the weekly window no longer counts as a fresh reading of the limits, and a shared reading that lacks a window keeps the session's own for it.
+- The compact button: it starts at rest whenever the session starts; it lets go of `⏳` after five minutes if the compaction never reports back; a press while it compacts with no turn running says "Compacting the conversation…" rather than that it waits for the turn; a lapsed arming no longer cancels a newer one.
+- A bar is colored by the figure it writes: 69.5% reads `70%` and is amber. A count of 999,600 tokens reads `1M`, not `1000K`.
+- The terminal draws the prompt cache figure, the counts and the time left in theme colors, not fixed ones; the time left in three steps.
+- The mobile explanation names the activity marks as they are drawn there: a check and a turning arc.
+- The pictures in `docs/` are drawn again by a script, `scripts/pictures.ts`, with the activity mark and the prompt cache figure.
+
 ## 1.11.0 - 2026-12-02
 
 - A prompt cache figure after the weekly limit, behind a cylinder (`⛁` in the terminal): the share of the last turn's input that the prompt cache served, green from 80%, amber from 50%, red below. Its tooltip gives the tokens read, written and uncached, and the share over the session. Only the main conversation's turns count.
