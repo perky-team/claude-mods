@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.1 - 2026-12-03
+
+- An agent that works through tool calls and writes no words is no longer taken for a silent one. The watcher now reads the agent's latest tool calls (`Edit src/Header.tsx`, `Bash npm run lint`) and how long ago its token count last grew, and is told to judge an agent by its actions and activity, not by the age of its last words. Before, an agent editing files for twenty minutes without a message woke the main model as "no output".
+
 ## 1.4.0 - 2026-12-02
 
 ### Fixed

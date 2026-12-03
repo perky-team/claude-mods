@@ -1,6 +1,6 @@
 {
   "name": "task-watch",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong",
   "author": {
     "name": "perky-team"

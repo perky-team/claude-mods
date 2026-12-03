@@ -34,6 +34,10 @@ export type Watched = {
   usualMs?: number | null
   // The end of its output or an agent's last words, for the pointer's tooltip.
   tail?: string
+  // An agent's token count at the last look, and when it last grew: an agent
+  // that calls tools and writes no words is at work all the same.
+  tokens?: number
+  actedAt?: number
 }
 
 // Work that ended a moment ago: its row stays a minute, saying how it ended.

@@ -171,7 +171,7 @@ To write the line, the mod sends the watcher model, through your own Claude Code
 
 - the name and the command line of each background command, cut to 300 characters;
 - the last 2,500 characters of its output;
-- the last words of each agent, cut to 800 characters;
+- the last words of each agent, cut to 800 characters, its last eight tool calls (the tool and the file, command or pattern it acted on, cut to 80 characters), and how long ago its token count last grew;
 - with the language set to `auto`, the first 200 characters of your last message, as a sample of the language.
 
 If the output of your commands may hold secrets, they are in what is sent. Nothing goes anywhere else, and nothing is sent while no work is in the background.
