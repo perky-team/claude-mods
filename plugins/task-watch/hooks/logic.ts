@@ -248,6 +248,8 @@ export type Facts = {
   last: string
   // Whether `usualMs` is of this very command, or of similar ones.
   usualIsExact?: boolean
+  // An agent's latest tool calls, newest last ("Edit src/app.tsx").
+  actions?: string[]
 }
 
 // What the row calls the work: the watcher's name for it, in the person's
@@ -273,6 +275,8 @@ export const describe = (facts: Facts): string => {
           : formatSpan(facts.usualMs)
     }`,
     ...(facts.silentMs === null ? [] : [`Output last changed: ${formatSpan(facts.silentMs)} ago`]),
+    ...(watched.kind === 'agent' && watched.actedAt ? [`Last activity (its token count grew): ${formatSpan(Math.max(0, watched.startedAt + facts.elapsedMs - watched.actedAt))} ago`] : []),
+    ...(facts.actions && facts.actions.length > 0 ? ['Its latest actions, newest last:', ...facts.actions.map(a => `- ${a}`)] : []),
     watched.kind === 'agent' ? 'Its last words:' : 'End of its output:',
     facts.last.trim() ? facts.last.trim() : '(nothing yet)',
   ]
@@ -298,6 +302,7 @@ export const systemPrompt = (language: string, sample: string): string => {
     'Answer with one JSON object and nothing else: {"statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
     `"statuses": for each Id, one line, at most 80 characters, ${tongue}: what that work is doing right now and how far along it is, read from its output, such as "3 of 8 suites passed". No preamble, no quotes, no line breaks, no time figures (the row shows those).`,
     '"verdict": "suspect" only when the facts show a problem: errors or failures in the output, the same step or retry repeating, a run far longer than usual, or output that stopped changing where it should not. Work that is simply slow, or quiet while it builds or downloads, is "ok".',
+    'An agent works through tool calls and may write no words for a long time: one whose latest actions move on and whose last activity is recent is at work, never "suspect" for silence. Judge an agent by its actions and activity, not by how old its last words are.',
     `"reason": empty for "ok"; for "suspect" one short sentence ${tongue} naming what looks wrong.`,
     '"subject": for "suspect", the Id of the work that looks wrong; otherwise empty.',
     '"services": the Ids of the work meant to keep running until stopped, such as a dev server, a file watcher or a log follower. Silence or no end is normal for these: they are "suspect" only on errors in their output.',
@@ -415,6 +420,15 @@ export const wakeText = (facts: Facts, why: string): string => {
     `${why} · ${running}`,
     `→ check it: wait, fix or stop · fine? ${ACK_TOOL_FULL} with id: "${facts.watched.id}" (service: true if it should keep running)`,
   ].join('\n')
+}
+
+// One tool call of an agent, in a few words: the tool and what it acted on.
+export const actionOf = (use: { tool: string; input: Record<string, unknown> }): string => {
+  const on = ['file_path', 'path', 'command', 'pattern', 'url', 'description', 'prompt']
+    .map(key => use.input[key])
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '')
+
+  return on ? `${use.tool} ${on.replace(/\s+/g, ' ').trim().slice(0, 80)}` : use.tool
 }
 
 // The reason a wake-up gives for silence: what the row shows as ⏸.

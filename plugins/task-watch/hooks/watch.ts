@@ -8,6 +8,7 @@ import type { Ended, Watched } from '../types'
 import { WARN_ONLY } from './draw'
 import {
   ACTIVE,
+  actionOf,
   describe,
   formatShort,
   isOwnWords,
@@ -131,6 +132,22 @@ export async function syncAgents($: EngineInterface): Promise<void> {
     }
   }
 
+  // An agent's token count that grew since the last look is activity, words
+  // or not.
+  const now = await $.clock.now()
+
+  await update($, watched, all =>
+    all.map(w => {
+      const agent = w.kind === 'agent' ? active.find(a => a.id === w.id) : undefined
+
+      if (!agent || typeof agent.tokenCount !== 'number' || agent.tokenCount === w.tokens) {
+        return w
+      }
+
+      return { ...w, tokens: agent.tokenCount, ...(w.tokens !== undefined ? { actedAt: now } : {}) }
+    }),
+  )
+
   for (const gone of known.filter(w => w.kind === 'agent' && !active.some(agent => agent.id === w.id))) {
     const last = agents.find(agent => agent.id === gone.id)?.status
 
@@ -170,9 +187,14 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
         const spoken = [...messages].reverse().find(m => m.role === 'assistant' && m.text.trim())
 
         facts.last = tail(spoken?.text ?? '', 800)
+        facts.actions = messages
+          .flatMap(m => (m.role === 'assistant' ? m.toolUses : []))
+          .slice(-8)
+          .map(actionOf)
         // No file to date: words that changed since the last look are news.
         facts.saidAt = work.tail !== undefined && facts.last.trim() !== '' && lastLines(facts.last, 5) !== work.tail ? now : null
       }
+
     } else if (work.outputPath) {
       const stat = await $.fs.stat(work.outputPath)
 

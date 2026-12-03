@@ -1027,3 +1027,44 @@ test('agents\' changed words date their output; the record of runs keeps its bou
   // A warning with no reason draws the mark alone.
   expect(rowOf({ ...facts().watched, warn: '⚠' }, START).warn).toBe('')
 })
+
+test("an agent's tool calls and growing token count reach the watcher, words or not", async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const asked: string[] = []
+  let tokens = 1000
+
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__task-watch__${e.name}` } }))
+  on('agent.list', () => ({ value: [{ id: 'h1', type: 'general-purpose', description: 'Headers', status: 'running', kind: 'local_agent', tokenCount: tokens, tokenSamples: [tokens] }] as never }))
+  on('session.messages', () => ({
+    value: [
+      { role: 'assistant', text: 'Starting on the header.', toolUses: [] },
+      { role: 'assistant', text: '', toolUses: [{ tool_use_id: 'u1', tool: 'Edit', input: { file_path: 'src/Header.tsx' } }, { tool_use_id: 'u2', tool: 'Bash', input: { command: 'npm   run lint' } }] },
+    ] as never,
+  }))
+  on('model.complete', (_, e) => {
+    asked.push(String(e.prompt) + '\n#SYSTEM\n' + String(e.system))
+
+    return { value: { isAnswered: true, text: '{"statuses": {"h1": "Editing the header"}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm1', reason: 'answer' })
+  await clock.advance(5 * MINUTE)
+  // The first look knows its actions, and no activity yet to compare with.
+  expect(asked[0]).toContain('Its latest actions, newest last:\n- Edit src/Header.tsx\n- Bash npm run lint')
+  expect(asked[0]).not.toContain('Last activity')
+  expect(asked[0]).toContain('judge an agent by its actions and activity'.replace(/^j/, 'J'))
+
+  // Its token count grows between looks: the watcher is told how recent.
+  tokens = 5000
+  await clock.advance(2 * MINUTE)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm2', reason: 'answer' })
+  await clock.advance(3 * MINUTE)
+  expect(asked.at(-1)).toContain('Last activity (its token count grew): 3m 0s ago')
+})
