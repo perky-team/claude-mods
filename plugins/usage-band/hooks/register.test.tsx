@@ -1375,3 +1375,59 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   expect(flat.includes('>35%</text>')).toBe(true)
   await plain.unmount()
 })
+
+test('a compaction and a new auto-compact point show at once, with no turn after them', async ($, on) => {
+  let breakdown = { totalTokens: 495600, rawMaxTokens: 1000000, maxTokens: 1000000, percentage: 50, categories: [] }
+  let skip: string | undefined
+  const summary = [{ role: 'user' as const, text: 'the summary', toolUses: [] }]
+
+  const clock = mock.clock(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  let broken = false
+  on('session.usage', (_, e) => {
+    if (broken && e.breakdown) {
+      return { deny: 'the breakdown failed' }
+    }
+
+    return { value: { startedAt: 0, context: { window: 1000000, percent: breakdown.totalTokens / 10000, breakdown }, rateLimits: [] } as never }
+  })
+  on('session.compact', () => (skip === undefined ? { messages: summary } : { skip }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const bar = async () => (await ui.find({ type: 'Text', text: /█|░/ }))?.text.slice(0, 10)
+
+  expect(await bar()).toBe('███50%░░░░')
+
+  // A refused compaction leaves the bar as it was.
+  breakdown = { ...breakdown, totalTokens: 30000 }
+  skip = 'nothing to compact'
+  await $.session.compact({ trigger: 'manual', messages: summary })
+  expect(await bar()).toBe('███50%░░░░')
+
+  // A subagent's own compaction, or one computed ahead of time, is not the
+  // main conversation's.
+  skip = undefined
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: summary })
+  await $.session.compact({ trigger: 'precompute', messages: summary })
+  expect(await bar()).toBe('███50%░░░░')
+
+  // /compact: counted again as soon as it is done.
+  await $.session.compact({ trigger: 'manual', messages: summary })
+  expect(await bar()).toBe('█░░░3%░░░░')
+
+  // /autocompact 400000: no event, the 30-second timer finds the new point.
+  breakdown = { ...breakdown, rawMaxTokens: 400000 }
+  await clock.advance(30 * 1000)
+  expect(await bar()).toBe('█░░░8%····')
+
+  // A breakdown that fails once keeps the last count, mark and all.
+  broken = true
+  breakdown = { ...breakdown, totalTokens: 200000 }
+  await clock.advance(30 * 1000)
+  expect(await bar()).toBe('█░░░8%····')
+  broken = false
+  await clock.advance(30 * 1000)
+  expect(await bar()).toBe('██░50%····')
+  await ui.unmount()
+})

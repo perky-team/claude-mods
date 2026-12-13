@@ -216,8 +216,9 @@ async function adopt($: EngineInterface): Promise<void> {
 
 // The context as /context counts it, against the auto-compact window, which
 // the app's own indicator uses and which may be smaller than the model's
-// window: a local estimate, no request. Null where the engine gives none.
-async function readCompaction($: EngineInterface): Promise<Compaction | null> {
+// window: a local estimate, no request. Null where the engine gives none;
+// undefined where the call failed, which keeps the last count.
+async function readCompaction($: EngineInterface): Promise<Compaction | null | undefined> {
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
     const breakdown = usage.context.breakdown
@@ -226,8 +227,35 @@ async function readCompaction($: EngineInterface): Promise<Compaction | null> {
       ? { tokens: breakdown.totalTokens, at: breakdown.rawMaxTokens, window: usage.context.window }
       : null
   } catch {
-    return null
+    return undefined
   }
+}
+
+// Bumped by each measure: a recount that started before one does not write
+// its older figures over the measure's.
+let measured = 0
+
+// The context read again where no measure comes: a compaction is no turn,
+// and /autocompact moves the auto-compact point without a word. Just after a
+// compaction the engine has no percent until the next response: the bar then
+// goes by the breakdown, or shows a dash where there is none.
+async function recountContext($: EngineInterface): Promise<void> {
+  const before = measured
+  const [usage, compaction] = await Promise.all([$.session.usage().catch(() => null), readCompaction($)])
+
+  if (before !== measured) {
+    return
+  }
+
+  await update($, snapshot, held =>
+    held === null
+      ? held
+      : {
+          ...held,
+          contextPercent: usage ? (usage.context.percent ?? null) : held.contextPercent,
+          compaction: compaction === undefined ? held.compaction : compaction,
+        },
+  )
 }
 
 export const register: Register = on => {
@@ -239,7 +267,7 @@ export const register: Register = on => {
     // The limits a starting session holds are of an unknown age: of its last
     // response before a resume, say. They count as read at no known time, so
     // any reading in the store is taken over them and none is written.
-    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null, compaction: await readCompaction($) }
+    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null, compaction: (await readCompaction($)) ?? null }
     await update($, snapshot, () => figures)
     await adopt($)
     // The compact button starts at rest: a press, a timer or a command of an
@@ -254,6 +282,7 @@ export const register: Register = on => {
     ticking = $.clock.every(30 * 1000, async () => {
       await countAgents($)
       await adopt($)
+      await recountContext($)
       await update($, tick, n => (n + 1) % 2880)
     })
     await countAgents($)
@@ -263,19 +292,35 @@ export const register: Register = on => {
 
   // Pushed after each main-thread turn and when a rate-limit window moves a point.
   on('session.measure', async ($, e, next) => {
+    measured += 1
     const at = await $.clock.now()
     // A measure that brings no limits keeps the last reading and its time.
     // The context moved: it is counted again against the auto-compact window.
     const compaction = e.changed.includes('context') ? await readCompaction($) : undefined
 
     await update($, snapshot, held => {
-      const figures = { ...toSnapshot(e, at), compaction: compaction ?? held?.compaction ?? null }
+      const figures = { ...toSnapshot(e, at), compaction: compaction === undefined ? (held?.compaction ?? null) : compaction }
 
       return figures.limitsAt === null && held ? { ...figures, fiveHour: held.fiveHour, sevenDay: held.sevenDay, limitsAt: held.limitsAt } : figures
     })
     await share($)
 
     return next(e)
+  })
+
+  // The main conversation compacted: its context is counted again now, not
+  // after the next turn, and once more 2 s later, since the engine may put the
+  // new transcript in place only after the hooks return. A skipped compaction
+  // left it as it was; one computed ahead of time is not in place yet.
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.agentId === undefined && e.trigger !== 'precompute' && result.skip === undefined) {
+      await recountContext($)
+      $.clock.after(2000, () => recountContext($))
+    }
+
+    return result
   })
 
   // /clear ends the conversation and goes on under a new session id with no
