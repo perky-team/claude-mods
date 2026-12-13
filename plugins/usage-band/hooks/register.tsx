@@ -51,11 +51,12 @@ import {
   withShared,
   paceColor,
   toSnapshot,
+  contextFigures,
   windowPace,
 } from './format'
 import { BLUE, HEX_LEVEL, activitySvg, barsSvg } from './svg'
 import type { Meter, Note } from './svg'
-import type { Shared } from './format'
+import type { Compaction, Shared } from './format'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 // Moved every 30 seconds so the time left is redrawn in a quiet chat too.
@@ -213,6 +214,22 @@ async function adopt($: EngineInterface): Promise<void> {
   }
 }
 
+// The context as /context counts it, against the auto-compact window, which
+// the app's own indicator uses and which may be smaller than the model's
+// window: a local estimate, no request. Null where the engine gives none.
+async function readCompaction($: EngineInterface): Promise<Compaction | null> {
+  try {
+    const usage = await $.session.usage({ breakdown: 'summary' })
+    const breakdown = usage.context.breakdown
+
+    return breakdown && breakdown.rawMaxTokens > 0
+      ? { tokens: breakdown.totalTokens, at: breakdown.rawMaxTokens, window: usage.context.window }
+      : null
+  } catch {
+    return null
+  }
+}
+
 export const register: Register = on => {
   // The timer: a session that starts again must not add a second.
   let ticking: { cancel: () => void } | undefined
@@ -222,7 +239,7 @@ export const register: Register = on => {
     // The limits a starting session holds are of an unknown age: of its last
     // response before a resume, say. They count as read at no known time, so
     // any reading in the store is taken over them and none is written.
-    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null }
+    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null, compaction: await readCompaction($) }
     await update($, snapshot, () => figures)
     await adopt($)
     // The compact button starts at rest: a press, a timer or a command of an
@@ -248,8 +265,11 @@ export const register: Register = on => {
   on('session.measure', async ($, e, next) => {
     const at = await $.clock.now()
     // A measure that brings no limits keeps the last reading and its time.
+    // The context moved: it is counted again against the auto-compact window.
+    const compaction = e.changed.includes('context') ? await readCompaction($) : undefined
+
     await update($, snapshot, held => {
-      const figures = toSnapshot(e, at)
+      const figures = { ...toSnapshot(e, at), compaction: compaction ?? held?.compaction ?? null }
 
       return figures.limitsAt === null && held ? { ...figures, fiveHour: held.fiveHour, sevenDay: held.sevenDay, limitsAt: held.limitsAt } : figures
     })
@@ -263,7 +283,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason === 'clear') {
       await update($, cache, () => ({ last: null, session: NO_CACHE }))
-      await update($, snapshot, held => (held === null ? held : { ...held, contextPercent: null }))
+      await update($, snapshot, held => (held === null ? held : { ...held, contextPercent: null, compaction: null }))
     }
 
     return next(e)
@@ -385,7 +405,7 @@ export const register: Register = on => {
     const aged = (title: string | undefined) =>
       title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now)}`
     const meters: Meter[] = [
-      { percent: figures.contextPercent, left: '', leftShare: null, pace: null, title: `Context ${formatPercent(figures.contextPercent)}` },
+      { ...contextFigures(figures.contextPercent, figures.compaction), left: '', leftShare: null, pace: null },
       {
         percent: fiveHour?.percentUsed ?? null,
         left: formatLeftHours(fiveHour, now),
@@ -505,11 +525,11 @@ export const register: Register = on => {
     // glyphs, then its pace and the time left until the reset in its color.
     // The percent is written over the bar's middle cells: inverse over the
     // fill, in the bar's color over the track.
-    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false }: Meter) => {
+    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark }: Meter) => {
       const color = barColor(percent)
 
       return [
-        ...barRuns(percent).map(part =>
+        ...barRuns(percent, fillShare, mark).map(part =>
           part.label ? (
             <Text color={color} bold inverse={part.filled} dimColor={faded}>
               {part.text}

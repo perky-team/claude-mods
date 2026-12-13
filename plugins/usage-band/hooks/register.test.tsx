@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { activityOf, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTask, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine, NOT_READ } from './format'
+import { activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTask, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine, NOT_READ } from './format'
 
 const BAND = {
   plugin: 'usage-band',
@@ -1316,4 +1316,62 @@ test('the VS Code surface draws the row too', async ($, on) => {
   expect(await ui.find({ type: 'Button', key: 'compact' })).toBeTruthy()
   expect((await ui.findAll({ type: 'Svg' })).length).toBe(2)
   await ui.unmount()
+})
+
+test('the context bar counts to the auto-compact point, spans the whole window, and marks the point', async ($, on) => {
+  // 358.9K in use, compacted at 400K, a window of 1M: as the app's indicator, 90%.
+  const figures = contextFigures(35, { tokens: 358900, at: 400000, window: 1000000 })
+
+  expect(Math.round(figures.percent!)).toBe(90)
+  expect(figures.fillShare).toBe(0.3589)
+  expect(figures.mark).toBe(0.4)
+  expect(figures.title).toBe(
+    "Context 90% of the auto-compact point: 359K of 400K\nThe model's window is 1M (36% used); past the mark the conversation is compacted.",
+  )
+  // Compacted at the window's end: the share of the window, no mark.
+  expect(contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 })).toEqual({ percent: 45.9807, title: 'Context 46%: 460K of 1M' })
+  // No breakdown: the engine's own figure.
+  expect(contextFigures(35, null)).toEqual({ percent: 35, title: 'Context 35%' })
+
+  // The terminal: the fill of the window, the figure of the point, dots past it.
+  expect(barRuns(90, 0.3589, 0.4).map(r => r.text).join('')).toBe('███90%····')
+  expect(barRuns(90, 0.3589, 0.4).at(-1)).toEqual({ text: '····', filled: false, label: false, past: true })
+
+  // From the engine: a measure of the context reads the breakdown.
+  let breakdown: Record<string, unknown> | undefined = { totalTokens: 358900, rawMaxTokens: 400000, maxTokens: 400000, percentage: 90, categories: [] }
+
+  mock.clock(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { window: 1000000, percent: 35, tokens: 358900, ...(breakdown ? { breakdown } : {}) }, rateLimits: [] } as never,
+  }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.measure({ context: { window: 1000000, percent: 35, tokens: 358900 }, rateLimits: [], changed: ['context'] })
+
+  const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  expect((await terminal.find({ type: 'Text', text: /█/ }))?.text.startsWith('███90%····')).toBe(true)
+  await terminal.unmount()
+
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+
+  // The mark at 40% of the bar, hatching past it, the figure of the point.
+  expect(picture.includes('stroke="#f4f4f5" stroke-width="1.6"')).toBe(true)
+  expect(picture.includes('stroke-opacity="0.45"')).toBe(true)
+  expect(picture.includes('>90%</text>')).toBe(true)
+  expect(picture.includes('<title>Context 90% of the auto-compact point: 359K of 400K')).toBe(true)
+  await desktop.unmount()
+
+  // A host with no breakdown: the bar is the engine's share of the window again.
+  breakdown = undefined
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const plain = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const flat = String((await plain.findAll({ type: 'Svg' })).at(-1)?.props.source)
+
+  expect(flat.includes('stroke-width="1.6"')).toBe(false)
+  expect(flat.includes('>35%</text>')).toBe(true)
+  await plain.unmount()
 })

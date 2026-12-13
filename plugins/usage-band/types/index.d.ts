@@ -6,7 +6,13 @@ export type Snapshot = {
   sevenDay: Limit | null
   // When the limits were read from a response, ms since the epoch.
   limitsAt: number | null
+  // The context as /context counts it: tokens in use, the window they are
+  // measured against (the auto-compact window, which may be smaller than the
+  // model's), and the model's window. Absent until the engine gave one.
+  compaction?: Compaction | null
 }
+
+export type Compaction = { tokens: number; at: number; window: number }
 
 // The prompt cache's part of a turn's input, in tokens: read from the cache,
 // written to it, and sent with neither.

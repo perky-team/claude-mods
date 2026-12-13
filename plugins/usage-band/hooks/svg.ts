@@ -21,6 +21,11 @@ export type Meter = {
   stale?: boolean
   // A short name before the bar ("5h"), where nothing else says which it is.
   label?: string
+  // The fill's share of the bar (0 to 1) when it is not `percent`'s, and where a
+  // mark stands across the bar, past which the track is hatched: the context's
+  // bar spans the model's window, the mark is the auto-compact point.
+  fillShare?: number
+  mark?: number
 }
 
 // A short plain note after the meters, such as "94%"; grey unless colored.
@@ -37,6 +42,8 @@ const RED: Rgb = [239, 68, 68]
 const GREY = '#8b93a1'
 // The percent where it stands over the fill.
 const INK = '#111827'
+// The auto-compact mark across the context bar.
+const MARK = '#f4f4f5'
 export const BLUE = '#60a5fa'
 const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
 
@@ -72,6 +79,7 @@ const LIGHT: Readonly<Record<string, string>> = {
   [BLUE]: '#2563eb',
   // Over the darker fills of a light app the figure reads in white.
   [INK]: '#ffffff',
+  [MARK]: '#374151',
 }
 
 const channel = (c: number): number => {
@@ -215,10 +223,35 @@ export const barsSvg = (
     }
 
     // A fill narrower than its own round caps would not draw as a bar.
-    const fill = meter.percent !== null && meter.percent > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(meter.percent)) / 100) : 0
+    const share = meter.fillShare !== undefined ? meter.fillShare * 100 : meter.percent
+    const fill = share !== null && share > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(share)) / 100) : 0
     let marks = `${named}<rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
 
+    // Past the mark the track is hatched: room the conversation never reaches,
+    // compacted first.
+    if (meter.mark !== undefined && meter.mark > 0 && meter.mark < 1) {
+      const at = x + BAR * meter.mark
+      const id = `ub-past-${Math.round(x * 10)}-${Math.round(at * 10)}`
+
+      marks +=
+        `<clipPath id="${id}"><rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}"/></clipPath>` +
+        `<g clip-path="url(#${id})">` +
+        Array.from({ length: Math.ceil((x + BAR - at + BAR_HEIGHT) / 4) }, (_, i) => {
+          const from = at + i * 4
+
+          return `<line x1="${from}" y1="${BAR_Y + BAR_HEIGHT}" x2="${from + BAR_HEIGHT}" y2="${BAR_Y}" stroke="${GREY}" stroke-opacity="0.45" stroke-width="1.2"/>`
+        }).join('') +
+        `<rect x="${x}" y="${BAR_Y}" width="${at - x}" height="${BAR_HEIGHT}" fill="${GREY}" fill-opacity="0.3"/>` +
+        `</g>`
+    }
+
     marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
+
+    if (meter.mark !== undefined && meter.mark > 0 && meter.mark < 1) {
+      const at = Math.round((x + BAR * meter.mark) * 10) / 10
+
+      marks += `<line x1="${at}" y1="${BAR_Y - 1}" x2="${at}" y2="${BAR_Y + BAR_HEIGHT + 1}" stroke="${MARK}" stroke-width="1.6"/>`
+    }
 
     // The percent in the middle of the bar, so the row keeps its width: in the
     // bar's color over the track, and dark where the fill runs under it. The

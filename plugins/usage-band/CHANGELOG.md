@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.13.0 - 2026-12-13
+
+- The context bar counts as the app's own context indicator does: of the auto-compact point, not of the model's whole window. A session whose model has a 1M window and compacts at 400K showed 35% where the app showed 90%. The bar still spans the whole window: a white mark stands at the auto-compact point and the track past it is hatched (dots in the terminal). Its tooltip gives both: `359K of 400K` to the point, and the share of the window. Where auto-compact sits at the window's end, the bar is as before. The figures come from the engine's context breakdown, a local estimate that makes no request.
+
 ## 1.12.0 - 2026-12-02
 
 - Several notices joined in one message each end their command in the count, not only the first.

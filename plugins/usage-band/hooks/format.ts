@@ -1,6 +1,6 @@
-import type { Cache, Limit, Snapshot } from '../types'
+import type { Cache, Compaction, Limit, Snapshot } from '../types'
 
-export type { Cache }
+export type { Cache, Compaction }
 
 type Window = { kind: string; percentUsed: number; resetsAt?: string }
 type Figures = { context: { percent?: number }; rateLimits: readonly Window[] }
@@ -122,21 +122,27 @@ export const filledCells = (percent: number | null): number => {
 // The bar's cells as runs of one look, with the percent written over its
 // middle cells: the row keeps its width. `label` marks the figure's cells,
 // `filled` whether a cell stands in the fill.
-export type BarRun = { text: string; filled: boolean; label: boolean }
+export type BarRun = { text: string; filled: boolean; label: boolean; past?: boolean }
 
-export const barRuns = (percent: number | null): BarRun[] => {
-  const filled = filledCells(percent)
+// `fillShare` (0 to 1) fills the bar apart from the figure written over it, and
+// `mark` (0 to 1) is where the bar's cells turn to dots: the context's bar
+// runs over the model's whole window, its figure and its mark are of the
+// auto-compact point.
+export const barRuns = (percent: number | null, fillShare?: number, mark?: number): BarRun[] => {
+  const filled = fillShare === undefined ? filledCells(percent) : fillShare <= 0 ? 0 : Math.min(BAR_CELLS, Math.max(1, Math.round(fillShare * BAR_CELLS)))
+  const markCell = mark === undefined ? BAR_CELLS : Math.round(mark * BAR_CELLS)
   const label = percent === null ? '' : formatPercent(percent)
   const start = Math.floor((BAR_CELLS - label.length) / 2)
   const runs: BarRun[] = []
 
   for (let i = 0; i < BAR_CELLS; i++) {
     const inLabel = i >= start && i < start + label.length
-    const cell = { filled: i < filled, label: inLabel }
-    const char = inLabel ? label[i - start]! : cell.filled ? '█' : '░'
+    const past = i >= markCell && i >= filled && !inLabel
+    const cell = { filled: i < filled, label: inLabel, ...(past ? { past: true } : {}) }
+    const char = inLabel ? label[i - start]! : cell.filled ? '█' : past ? '·' : '░'
     const last = runs[runs.length - 1]
 
-    if (last && last.filled === cell.filled && last.label === cell.label) {
+    if (last && last.filled === cell.filled && last.label === cell.label && last.past === cell.past) {
       last.text += char
     } else {
       runs.push({ text: char, ...cell })
@@ -351,6 +357,36 @@ export const formatTokens = (n: number): string =>
     : n >= 1000
       ? `${Math.round(n / 1000)}K`
       : String(n)
+
+// The context bar: of the auto-compact point where it comes before the end of
+// the model's window, as the app's own context indicator counts it; the bar
+// still spans the whole window, with a mark where the conversation would be
+// compacted. Without the engine's breakdown, the share of the window alone.
+export type ContextFigures = { percent: number | null; fillShare?: number; mark?: number; title: string }
+
+export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined): ContextFigures => {
+  if (!compaction || compaction.window <= 0 || compaction.at <= 0) {
+    return { percent: contextPercent, title: `Context ${formatPercent(contextPercent)}` }
+  }
+
+  const { tokens, at, window } = compaction
+  const ofWindow = (tokens / window) * 100
+
+  if (at >= window) {
+    return { percent: ofWindow, title: `Context ${formatPercent(ofWindow)}: ${formatTokens(tokens)} of ${formatTokens(window)}` }
+  }
+
+  const ofPoint = (tokens / at) * 100
+
+  return {
+    percent: ofPoint,
+    fillShare: Math.min(1, tokens / window),
+    mark: at / window,
+    title:
+      `Context ${formatPercent(ofPoint)} of the auto-compact point: ${formatTokens(tokens)} of ${formatTokens(at)}\n` +
+      `The model's window is ${formatTokens(window)} (${formatPercent(ofWindow)} used); past the mark the conversation is compacted.`,
+  }
+}
 
 export const CACHE_GLYPH = '⛁'
 

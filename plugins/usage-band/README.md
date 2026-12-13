@@ -23,7 +23,7 @@ From left to right:
 | --- | --- |
 | State | A turning arc while the session works (a turn, or agents or commands in the background), a check once nothing runs; in the terminal `◌` and `✓` |
 | Compact button `📦︎` | Compacts the session, as `/compact` does, on a second press |
-| Context bar | How full the session's context window is |
+| Context bar | How full the context is, as the app's own indicator counts it: of the point where the conversation is compacted. The bar spans the model's whole window; a white mark stands at the auto-compact point, the track past it is hatched, and the terminal draws dots there |
 | 5-hour bar | How much of the 5-hour rate limit is used |
 | 5-hour pace | Use against an even plan for the 5-hour window |
 | 5-hour time left | Hours and minutes until the window resets: `03:08` |
