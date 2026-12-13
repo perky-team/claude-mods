@@ -2,6 +2,10 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.13.1 - 2026-12-13
+
+- The context bar follows a compaction at once: it was counted again only after the next turn, so after `/compact` it went on showing the old figure. A new auto-compact point (`/autocompact`) shows within 30 seconds, rather than at the next turn. A context breakdown that fails once keeps the last count, rather than dropping the auto-compact mark.
+
 ## 1.13.0 - 2026-12-13
 
 - The context bar counts as the app's own context indicator does: of the auto-compact point, not of the model's whole window. A session whose model has a 1M window and compacts at 400K showed 35% where the app showed 90%. The bar still spans the whole window: a white mark stands at the auto-compact point and the track past it is hatched (dots in the terminal). Its tooltip gives both: `359K of 400K` to the point, and the share of the window. Where auto-compact sits at the window's end, the bar is as before. The figures come from the engine's context breakdown, a local estimate that makes no request.
