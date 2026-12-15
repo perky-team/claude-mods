@@ -2,6 +2,19 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.14.0 - 2026-12-15
+
+### Added
+
+- A menu of quick messages: `🗨︎` left of the context bar opens a row of buttons, and a press sends one. The set is 📦 Compact, 📊 Status, 🧭 What's next, ❓ Ask me and 💡 Simpler.
+- The option **Quick messages** changes the set: an icon, a name and a message for each, or a slash command.
+- The names and messages are in the language you write in. For that the mod now makes short requests to Haiku, with the starts of your latest messages; before, it made none. See "What it costs and what it sends" in the README.
+- A message sent while Claude works goes into the running turn; where Claude does not answer it in the chat, it is sent again as your own message when the turn ends.
+
+### Changed
+
+- The compact button is now an entry of the menu: open it and press Compact, where it was two presses on `📦︎`.
+
 ## 1.13.1 - 2026-12-13
 
 - The context bar follows a compaction at once: it was counted again only after the next turn, so after `/compact` it went on showing the old figure. A new auto-compact point (`/autocompact`) shows within 30 seconds, rather than at the next turn. A context breakdown that fails once keeps the last count, rather than dropping the auto-compact mark.

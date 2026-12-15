@@ -429,11 +429,10 @@ export const endedTask = (text: string): string | null => endedTasks(text)[0] ??
 export const endedTasks = (text: string): string[] =>
   [...text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map(found => found[1]!.trim()).filter(Boolean)
 
-// The compact button: a box, as an archive, at rest; a check once armed. The
+// The menu button: a speech bubble, open or not. A cross while open would
+// read as a "no" to the check mark left of it. The
 // variation selector asks for the plain glyph over the colored emoji.
-export const COMPACT_GLYPH = '\u{1F4E6}\uFE0E'
-export const COMPACT_ARMED_GLYPH = '✓'
-export const COMPACT_AGAIN = 'Press ✓ again to compact the conversation'
+export const MENU_GLYPH = '\u{1F5E8}\uFE0E'
 export const COMPACT_QUEUED = 'Compaction will run when this turn ends'
 // A press while a compaction already runs, with no turn to wait for.
 export const COMPACT_RUNNING = 'Compacting the conversation…'
@@ -445,9 +444,9 @@ export const notCompacted = (why: string): string => `Not compacted: ${why}`
 export const EXPLAIN_GLYPH = 'ⓘ'
 export const EXPLAIN_FOOT = 'check: idle, turning arc: working · cylinder: prompt cache · robot: agents at work · terminal: background commands'
 
-// What a pointer resting on the compact button is shown, on a card of fixed
+// What a pointer resting on the menu button is shown, on a card of fixed
 // colors that read under a light and a dark theme alike.
-export const COMPACT_TIP = '/compact'
+export const MENU_TIP = 'Quick messages and commands'
 export const TIP_GROUND = '#3f3f46'
 export const TIP_INK = '#f4f4f5'
 

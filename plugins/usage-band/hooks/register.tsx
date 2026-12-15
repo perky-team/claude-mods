@@ -4,10 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 import {
   ACTIVITY_GLYPH,
   ACTIVITY_TITLE,
-  COMPACT_AGAIN,
-  COMPACT_ARMED_GLYPH,
-  COMPACT_GLYPH,
-  COMPACT_TIP,
+  MENU_GLYPH,
+  MENU_TIP,
   EXPLAIN_FOOT,
   CACHE_GLYPH,
   NO_CACHE,
@@ -54,6 +52,7 @@ import {
   contextFigures,
   windowPace,
 } from './format'
+import { buttonLabel, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
 import { BLUE, HEX_LEVEL, activitySvg, barsSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
@@ -71,20 +70,18 @@ const cache = atom({ plugin: 'usage-band', key: 'cache' } as const, { last: null
 // engine has not yet reported ended.
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
-// The compact button asks once more before it compacts: a first press arms it
-// for a few seconds, a second press within them runs /compact.
-const armed = atom({ plugin: 'usage-band', key: 'compactArmed' } as const, false)
-// From the confirming press until the compaction is done or refused.
+// The button left of the context bar opens a menu: /compact and the quick
+// messages. A press opens it and a second one picks, so a stray click runs nothing.
+const menu = atom({ plugin: 'usage-band', key: 'menu' } as const, false)
+// From the press on /compact until the compaction is done or refused.
 const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, false)
 // Whether the main loop's turn runs, from its own start and end: read at the
 // press, not from a drawing that may be older than the turn's end.
 const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
-const ARMED_MS = 4000
 // A compaction whose command never settles does not hold the button for good.
 const QUEUED_MS = 5 * 60 * 1000
-// Each arming and each compaction carries a number of its own, so a timer
-// left from an earlier one changes nothing of a later one.
-let arming = 0
+// Each compaction carries a number of its own, so a timer left from an
+// earlier one changes nothing of a later one.
 let compaction = 0
 // Whether the mobile app shows the lines that say what each part means.
 const explaining = atom({ plugin: 'usage-band', key: 'explaining' } as const, false)
@@ -123,23 +120,6 @@ async function pressCompact($: EngineInterface): Promise<void> {
 
     return
   }
-
-  if (!(await read($, armed))) {
-    const token = ++arming
-
-    await update($, armed, () => true)
-    $.clock.after(ARMED_MS, async () => {
-      if (token === arming) {
-        await update($, armed, () => false)
-      }
-    })
-    $.ui.toast(COMPACT_AGAIN, { timeoutMs: ARMED_MS })
-
-    return
-  }
-
-  arming += 1
-  await update($, armed, () => false)
 
   const token = ++compaction
 
@@ -258,7 +238,7 @@ async function recountContext($: EngineInterface): Promise<void> {
   )
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
   // The timer: a session that starts again must not add a second.
   let ticking: { cancel: () => void } | undefined
 
@@ -270,11 +250,10 @@ export const register: Register = on => {
     const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null, compaction: (await readCompaction($)) ?? null }
     await update($, snapshot, () => figures)
     await adopt($)
-    // The compact button starts at rest: a press, a timer or a command of an
+    // The menu starts closed and /compact at rest: a timer or a command of an
     // earlier load is not this one's.
-    arming += 1
     compaction += 1
-    await update($, armed, () => false)
+    await update($, menu, () => false)
     await update($, queued, () => false)
     await update($, inTurn, () => false)
 
@@ -286,6 +265,7 @@ export const register: Register = on => {
       await update($, tick, n => (n + 1) % 2880)
     })
     await countAgents($)
+    await startQuick($, options?.quickMessages)
 
     return result
   })
@@ -352,6 +332,16 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A request of the main loop carries what was handed to the turn before it.
+  on('turn.step', async function* ($, e, next) {
+    const asked = e.agentId === undefined ? quickCarried() : null
+    const result = yield* next(e)
+
+    quickAnswered(asked, result.answer)
+
+    return result
+  })
+
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     await countAgents($)
@@ -359,6 +349,7 @@ export const register: Register = on => {
 
     if (e.agentId === undefined) {
       await update($, inTurn, () => false)
+      await flushQuick($, e.isAborted)
 
       const usage = result.usage ?? e.usage
 
@@ -405,6 +396,11 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     for (const id of e.origin.kind === 'task-notification' ? endedTasks(e.text) : []) {
       await dropCommand($, id)
+    }
+
+    // What the person typed, here or over Remote Control, says their language.
+    if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.command) {
+      await heardQuick($, e.text)
     }
 
     return next(e)
@@ -476,28 +472,48 @@ export const register: Register = on => {
     // Where the surface draws Svg, the band is one picture of rounded bars.
     // Its colors are fixed, not the theme's. The terminal's table has no Svg:
     // it keeps the line of glyphs below.
-    // Always left of the context bar: a box, a check while it waits for the
-    // second press. The glyph is the label, which every surface draws (a
-    // desktop draws a Button's label alone, without color); the context bar
-    // beside it shows how full the context is.
-    const isArmed = await read($, armed)
+    // Always left of the context bar: a bubble, and an hourglass while a
+    // compaction waits. The glyph is the label, which every
+    // surface draws (a desktop draws a Button's label alone, without color).
+    const isOpenMenu = await read($, menu)
     const isQueued = await read($, queued)
-    // Under the pointer a card names the command, laid over the row beside
+    // Under the pointer a card says what it opens, while closed, laid over the row beside
     // the button so nothing moves: a band's card cannot rise above its row.
-    const compact = (
-      <Box key="compact-tip">
+    const items = await readQuick($)
+    // An option set empty leaves no menu, and no button for one.
+    const menuButton = items.length === 0 ? null : (
+      <Box key="menu-tip">
         <Button
-          key="compact"
-          label={isQueued ? COMPACT_QUEUED_GLYPH : isArmed ? COMPACT_ARMED_GLYPH : COMPACT_GLYPH}
+          key="menu"
+          label={isQueued ? COMPACT_QUEUED_GLYPH : MENU_GLYPH}
           plain
-          {...(isArmed || isQueued ? { variant: 'primary' as const } : {})}
-          onPress={() => pressCompact($)}
+          {...(isOpenMenu || isQueued ? { variant: 'primary' as const } : {})}
+          onPress={() => update($, menu, open => !open)}
         />
-        <Box position="absolute" left={4} top={0} display="none" hover={{ display: 'flex' }} backgroundColor={TIP_GROUND} paddingX={1}>
-          <Text color={TIP_INK}>{COMPACT_TIP}</Text>
-        </Box>
+        {isOpenMenu ? null : (
+          <Box position="absolute" left={4} top={0} display="none" hover={{ display: 'flex' }} backgroundColor={TIP_GROUND} paddingX={1}>
+            <Text color={TIP_INK}>{MENU_TIP}</Text>
+          </Box>
+        )}
       </Box>
     )
+    // Under the row, a button for each, set apart from the bars by the desktop's
+    // own step of space (none in the terminal): a pick runs and closes the menu.
+    const menuRow = isOpenMenu && items.length > 0 ? (
+      <Box key="menu-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="sm" marginTop="sm" paddingLeft={3}>
+        {items.map((item, i) => (
+          <Button
+            key={item.text === '/compact' ? 'compact' : `quick-${i}`}
+            label={buttonLabel(item)}
+            onPress={async () => {
+              await update($, menu, () => false)
+              // /compact has its own hourglass and its own way round a refusal.
+              await (item.text === '/compact' ? pressCompact($) : sendQuick($, i))
+            }}
+          />
+        ))}
+      </Box>
+    ) : null
 
     // A phone is narrow and has no pointer: each meter gets a row and a name,
     // and a button opens what the tooltips say elsewhere.
@@ -508,7 +524,7 @@ export const register: Register = on => {
       const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
       const isOpen = await read($, explaining)
       const lines = [
-        `ctx · ${meters[0]!.title}: how full this conversation is; ${COMPACT_GLYPH} compacts it, pressed twice.`,
+        `ctx · ${meters[0]!.title}: how full this conversation is; ${MENU_GLYPH} opens the quick messages and commands.`,
         ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(LEFT_COLORS)).map(t => `   ${t}`)]),
         ...notes[0]!.title!.split('\n'),
         LEFT_COLORS,
@@ -519,7 +535,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           <Box flexDirection="row" alignItems="center" gap={1}>
             <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} width={state.width} height={state.height} />
-            {compact}
+            {menuButton}
             <Svg source={rows[0]!.source} alt={[meters[0]!.title, ...notes.map(n => n.title)].join(', ')} width={rows[0]!.width} height={rows[0]!.height} />
             <Button
               key="explain"
@@ -529,6 +545,7 @@ export const register: Register = on => {
               onPress={() => update($, explaining, open => !open)}
             />
           </Box>
+          {menuRow}
           {rows.slice(1).map((row, i) => (
             <Box key={`limit-${i}`} paddingLeft={4}>
               <Svg source={row.source} alt={meters[i + 1]!.title ?? ''} width={row.width} height={row.height} />
@@ -552,16 +569,19 @@ export const register: Register = on => {
       const picture = barsSvg(meters, notes)
       const state = activitySvg(activity, ACTIVITY_TITLE[activity])
       return (
-        <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} isInteractive width={state.width} height={state.height} />
-          {compact}
-          <Svg
-            source={picture.source}
-            alt={[...meters.flatMap(m => [m.title, m.paceTitle, m.leftTitle]), ...notes.map(n => n.title)].filter(Boolean).join(', ')}
-            isInteractive
-            width={picture.width}
-            height={picture.height}
-          />
+        <Box flexDirection="column">
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} isInteractive width={state.width} height={state.height} />
+            {menuButton}
+            <Svg
+              source={picture.source}
+              alt={[...meters.flatMap(m => [m.title, m.paceTitle, m.leftTitle]), ...notes.map(n => n.title)].filter(Boolean).join(', ')}
+              isInteractive
+              width={picture.width}
+              height={picture.height}
+            />
+          </Box>
+          {menuRow}
         </Box>
       )
     }
@@ -603,30 +623,33 @@ export const register: Register = on => {
     const dot = <Text dimColor>{'  ·  '}</Text>
 
     return (
-      <Box flexDirection="row" gap={1}>
-        <Text color={activity === 'working' ? 'suggestion' : 'success'} bold>
-          {ACTIVITY_GLYPH[activity]}
-        </Text>
-        {compact}
-        <Text wrap="truncate-end">
-          {meter(meters[0]!)}
-          {dot}
-          {meter(meters[1]!)}
-          {dot}
-          {meter(meters[2]!)}
-          {notes.map(note => [
-            dot,
-            <Text color={note.ink ?? 'subtle'}>
-              {note.icon === 'cache'
-                ? `${CACHE_GLYPH} ${note.text}`
-                : note.icon === 'agents'
-                ? formatAgents(Number(note.text))
-                : note.icon === 'commands'
-                  ? formatCommands(Number(note.text))
-                  : note.text}
-            </Text>,
-          ])}
-        </Text>
+      <Box flexDirection="column">
+        <Box flexDirection="row" gap={1}>
+          <Text color={activity === 'working' ? 'suggestion' : 'success'} bold>
+            {ACTIVITY_GLYPH[activity]}
+          </Text>
+          {menuButton}
+          <Text wrap="truncate-end">
+            {meter(meters[0]!)}
+            {dot}
+            {meter(meters[1]!)}
+            {dot}
+            {meter(meters[2]!)}
+            {notes.map(note => [
+              dot,
+              <Text color={note.ink ?? 'subtle'}>
+                {note.icon === 'cache'
+                  ? `${CACHE_GLYPH} ${note.text}`
+                  : note.icon === 'agents'
+                  ? formatAgents(Number(note.text))
+                  : note.icon === 'commands'
+                    ? formatCommands(Number(note.text))
+                    : note.text}
+              </Text>,
+            ])}
+          </Text>
+        </Box>
+        {menuRow}
       </Box>
     )
   })

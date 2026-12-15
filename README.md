@@ -10,7 +10,7 @@ This repository is a plugin marketplace: add it once, then install any mod from 
 
 | Mod | What it does |
 | --- | --- |
-| [usage-band](plugins/usage-band) | A row above the prompt: whether the session is at work, a compact button, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work |
+| [usage-band](plugins/usage-band) | A row above the prompt: whether the session is at work, a menu of quick messages and commands in your language, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work |
 | [task-watch](plugins/task-watch) | Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong |
 
 ![The usage band](plugins/usage-band/docs/band.svg)
@@ -40,11 +40,12 @@ Mods need Claude Code 2.1.287 or later; each mod's own page says whether it need
 ## Update
 
 ```
-claude plugin marketplace update perky-team
 claude plugin update usage-band@perky-team
 ```
 
-The first command refreshes the catalog, the second moves the mod to the version the catalog now holds. Restart the session to apply an update.
+The command refreshes the catalog, then moves the mod to the version the catalog now holds. Run `/reload-plugins` in an open session, or restart it, to apply the update.
+
+To have updates come by themselves, turn on auto-update for the marketplace, once on each computer: in a terminal session run `/plugin`, open Marketplaces, pick `perky-team` and enable auto-update. Auto-update is off for every marketplace but Anthropic's own, and only you can turn it on.
 
 ## Remove
 

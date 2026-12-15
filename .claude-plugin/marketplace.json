@@ -10,7 +10,7 @@
     {
       "name": "usage-band",
       "source": "./plugins/usage-band",
-      "description": "A row above the prompt: whether the session is at work, a compact button, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work"
+      "description": "A row above the prompt: whether the session is at work, a menu of quick messages and commands in your language, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work"
     },
     {
       "name": "task-watch",
