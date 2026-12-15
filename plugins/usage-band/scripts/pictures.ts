@@ -4,7 +4,7 @@
 //
 // Each picture is the row as Claude Code Desktop draws it under a dark or a
 // light color scheme: the activity mark, then the meters and the notes. The
-// compact button is a native button of the app, not part of the SVG, so the
+// menu button is a native button of the app, not part of the SVG, so the
 // pictures leave it out.
 
 import { registerHooks } from 'node:module'

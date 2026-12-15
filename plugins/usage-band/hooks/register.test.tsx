@@ -519,7 +519,7 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect((picture.source.match(/fill="#[0-9a-f]{6}"/g) ?? []).length).toBe((picture.source.match(/--lf:/g) ?? []).length)
 })
 
-test('the compact button runs /compact on a second press', async ($, on) => {
+test('the button opens a menu, and /compact in it compacts', async ($, on) => {
   const clock = mock.clock(on)
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('agent.list', () => ({ value: [] }))
@@ -559,26 +559,29 @@ test('the compact button runs /compact on a second press', async ($, on) => {
     // The glyph is the label: a desktop draws a Button's label alone.
     const button = async () => (await ui.find({ type: 'Button' }))?.props
 
-    expect(await button()).toMatchObject({ label: '\u{1F4E6}\uFE0E', plain: true })
+    expect(await button()).toMatchObject({ label: '\u{1F5E8}\uFE0E', plain: true })
     expect((await button())?.variant).toBeUndefined()
-    // Under the pointer a card says /compact, hidden at rest and laid over the row.
+    // Under the pointer a card says what it opens, hidden at rest and laid over the row.
     const tip = (await ui.findAll({ type: 'Box' })).find(box => box.props.display === 'none')
     expect(tip?.props).toMatchObject({ position: 'absolute', display: 'none' })
-    expect((await ui.find({ type: 'Text', text: '/compact' }))?.text).toBe('/compact')
+    expect((await ui.find({ type: 'Text', text: 'Quick messages and commands' }))?.text).toBe('Quick messages and commands')
 
-    // A first press only arms it and says what the check is for; the arming lapses.
-    await ui.press({ key: 'compact' })
+    // A press opens the menu and runs nothing; another closes it.
+    expect(await ui.find({ key: 'compact' })).toBeUndefined()
+    await ui.press({ key: 'menu' })
+    expect(await button()).toMatchObject({ label: '\u{1F5E8}\uFE0E', variant: 'primary' })
+    expect(await ui.find({ type: 'Text', text: 'Quick messages and commands' })).toBeUndefined()
+    expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦 Compact')
+    await ui.press({ key: 'menu' })
+    expect(await ui.find({ key: 'compact' })).toBeUndefined()
     expect(ran).toEqual([])
-    expect(await button()).toMatchObject({ label: '✓', variant: 'primary' })
-    expect(toasts).toEqual(['Press ✓ again to compact the conversation'])
-    await clock.advance(5000)
-    expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
 
-    // Two presses close together run /compact once, as the person would type it.
+    // A pick runs /compact once, as the person would type it, and closes it.
+    await ui.press({ key: 'menu' })
     await ui.press({ key: 'compact' })
-    await ui.press({ key: 'compact' })
+    expect(await ui.find({ key: 'compact' })).toBeUndefined()
     expect(ran).toEqual(['compact'])
-    expect((await button())?.label).toBe('\u{1F4E6}\uFE0E')
+    expect((await button())?.label).toBe('\u{1F5E8}\uFE0E')
     await ui.unmount()
   }
 
@@ -587,7 +590,7 @@ test('the compact button runs /compact on a second press', async ($, on) => {
   toasts.length = 0
   await $.turn.start({ text: 'go', turnId: 't1' })
   const busy = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await busy.press({ key: 'compact' })
+  await busy.press({ key: 'menu' })
   await busy.press({ key: 'compact' })
   expect(toasts.at(-1)).toBe('Compaction will run when this turn ends')
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -597,13 +600,13 @@ test('the compact button runs /compact on a second press', async ($, on) => {
   commandRefused = 'usage-band: compact cannot run here'
   toasts.length = 0
   const idle = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await idle.press({ key: 'compact' })
+  await idle.press({ key: 'menu' })
   await idle.press({ key: 'compact' })
   expect(direct).toBe(1)
   // (A test's throwing hook is skipped: the reason is the kit's own here.)
   expect(toasts.at(-1)?.startsWith('Not compacted: ')).toBe(true)
   expect(toasts.at(-1)?.includes('usage-band:')).toBe(false)
-  expect((await idle.find({ type: 'Button' }))?.props.label).toBe('\u{1F4E6}\uFE0E')
+  expect((await idle.find({ type: 'Button' }))?.props.label).toBe('\u{1F5E8}\uFE0E')
   await idle.unmount()
 })
 
@@ -1044,7 +1047,7 @@ test('the terminal draws the notes and the time left in theme colors', async ($,
   expect(color(' 6:00:50')).toBe('error')
   // No hex in the terminal's line; the compact button's card alone is drawn
   // in fixed colors, on a ground of its own.
-  expect(texts.filter(t => t.text !== '/compact').some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
+  expect(texts.filter(t => t.text !== 'Quick messages and commands').some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
   await ui.unmount()
 })
 
@@ -1068,55 +1071,31 @@ test('the compact button: its hourglass, a press while it runs, and a command th
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const button = async () => (await ui.find({ type: 'Button' }))?.props
 
-  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'compact' })
   expect(await button()).toMatchObject({ label: '⏳︎', variant: 'primary' })
 
   // No turn runs: a press says it is compacting, not that it waits.
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'compact' })
   expect(toasts.at(-1)).toBe('Compacting the conversation…')
 
   // Five minutes on, the button lets go.
   await clock.advance(5 * 60 * 1000 + 1)
-  expect((await button())?.label).toBe('\u{1F4E6}︎')
+  expect((await button())?.label).toBe('\u{1F5E8}︎')
 
   // A start puts it at rest at once.
-  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'compact' })
   expect((await button())?.label).toBe('⏳︎')
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await button())?.label).toBe('\u{1F4E6}︎')
-  // So is an arming left from before it.
-  await ui.press({ key: 'compact' })
-  expect((await button())?.label).toBe('✓')
+  expect((await button())?.label).toBe('\u{1F5E8}︎')
+  // So is a menu left open from before it.
+  await ui.press({ key: 'menu' })
+  expect(await ui.find({ key: 'compact' })).toBeTruthy()
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await button())?.label).toBe('\u{1F4E6}︎')
-  await ui.unmount()
-})
-
-test('an old arming timer does not disarm a newer arming', async ($, on) => {
-  const clock = mock.clock(on)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  on('command.run', () => ({ text: 'Compacted' }))
-  on('ui.toast', () => ({ value: undefined }))
-  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
-
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const label = async () => (await ui.find({ type: 'Button' }))?.props.label
-
-  // Armed at 0 s, confirmed at 3 s, armed again at 3.5 s.
-  await ui.press({ key: 'compact' })
-  await clock.advance(3000)
-  await ui.press({ key: 'compact' })
-  await clock.advance(500)
-  await ui.press({ key: 'compact' })
-  expect(await label()).toBe('✓')
-  // The first arming's timer comes due at 4 s: the second arming stands.
-  await clock.advance(1000)
-  expect(await label()).toBe('✓')
-  // Its own comes due at 7.5 s.
-  await clock.advance(3000)
-  expect(await label()).toBe('\u{1F4E6}︎')
+  expect((await button())?.label).toBe('\u{1F5E8}︎')
+  expect(await ui.find({ key: 'compact' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1142,17 +1121,17 @@ test('where the command is refused, the direct call compacts or says why not', a
   const label = async () => (await ui.find({ type: 'Button' }))?.props.label
 
   // The direct call compacts: nothing to say, the button back at rest.
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'compact' })
-  await ui.press({ key: 'compact' })
-  expect(toasts).toEqual(['Press ✓ again to compact the conversation'])
-  expect(await label()).toBe('\u{1F4E6}︎')
+  expect(toasts).toEqual([])
+  expect(await label()).toBe('\u{1F5E8}︎')
 
   // The direct call declines: its reason.
   skip = 'nothing to compact'
-  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'menu' })
   await ui.press({ key: 'compact' })
   expect(toasts.at(-1)).toBe('Not compacted: nothing to compact')
-  expect(await label()).toBe('\u{1F4E6}︎')
+  expect(await label()).toBe('\u{1F5E8}︎')
   await ui.unmount()
 })
 
@@ -1175,7 +1154,7 @@ test("a subagent's turn neither starts nor ends the main one", async ($, on) => 
   const waits = async () => {
     toasts.length = 0
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    await ui.press({ key: 'compact' })
+    await ui.press({ key: 'menu' })
     await ui.press({ key: 'compact' })
     await ui.unmount()
 
@@ -1313,7 +1292,7 @@ test('the VS Code surface draws the row too', async ($, on) => {
   await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  expect(await ui.find({ type: 'Button', key: 'compact' })).toBeTruthy()
+  expect(await ui.find({ type: 'Button', key: 'menu' })).toBeTruthy()
   expect((await ui.findAll({ type: 'Svg' })).length).toBe(2)
   await ui.unmount()
 })

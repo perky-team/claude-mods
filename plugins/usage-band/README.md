@@ -7,6 +7,7 @@ A Claude Code mod that draws one row above the prompt, so the figures that decid
 ![The usage band](docs/band.svg)
 
 - [What the row shows](#what-the-row-shows)
+- [Quick messages](#quick-messages)
 - [Reading it](#reading-it)
 - [Install](#install)
 - [Update, disable, remove](#update-disable-remove)
@@ -22,7 +23,7 @@ From left to right:
 | Part | What it shows |
 | --- | --- |
 | State | A turning arc while the session works (a turn, or agents or commands in the background), a check once nothing runs; in the terminal `◌` and `✓` |
-| Compact button `📦︎` | Compacts the session, as `/compact` does, on a second press |
+| Menu button `🗨︎` | Opens the quick messages and commands, `/compact` among them; `⏳` while a compaction waits or runs |
 | Context bar | How full the context is, as the app's own indicator counts it: of the point where the conversation is compacted. The bar spans the model's whole window; a white mark stands at the auto-compact point, the track past it is hatched, and the terminal draws dots there |
 | 5-hour bar | How much of the 5-hour rate limit is used |
 | 5-hour pace | Use against an even plan for the 5-hour window |
@@ -34,7 +35,7 @@ From left to right:
 | Agents | How many subagents and teammates are still at work |
 | Commands | How many commands the session sent to the background are still running |
 
-The compact button is always there, beside the context bar that shows how full the context is; resting the pointer on it shows `/compact`. It asks before it acts: a first press turns it into `✓` for four seconds, and a second press within them compacts the conversation. The second press runs `/compact`, as if you typed it. Confirmed while Claude is working, it waits for the turn to end, and the button shows `⏳` until it has run; a press meanwhile says whether it still waits for the turn or is compacting now. Should the compaction never report back, the button lets go of `⏳` after five minutes. If the engine refuses it, the notice gives the engine's reason.
+The menu button opens a row of buttons under the bars, see [Quick messages](#quick-messages).
 
 Each bar carries its percent in the middle, so the row is no wider for it: dark over the filled part, in the bar's color over the empty part. In the terminal the figure takes the bar's middle cells (`███42%░░░░`), drawn inverse over the fill.
 
@@ -64,6 +65,52 @@ An even plan spends a limit at a steady rate over its window: all of the weekly 
 - `▲ +14%`: you are 14 points ahead of the plan. Keep this up and the limit runs out before the reset.
 - `▼ −8%`: you are 8 points behind the plan, with room to spare.
 - `= 0%`: you are on the plan.
+
+## Quick messages
+
+A press on `🗨︎` opens the menu, a press on a button of it sends that message and closes the menu; a second press on `🗨︎` closes it with nothing sent.
+
+```
+🗨︎  ███42%░░░░ …
+[ 📦 Compact ] [ 📊 Status ] [ 🧭 What's next ] [ ❓ Ask me ] [ 💡 Simpler ]
+```
+
+| Button | What it sends |
+| --- | --- |
+| 📦 Compact | `/compact` |
+| 📊 Status | Brief status |
+| 🧭 What's next | What's next? |
+| ❓ Ask me | Ask me questions if you have any |
+| 💡 Simpler | Explain it more simply |
+
+**Language.** The names and the messages are shown and sent in the language you write in: a small model (Haiku) translates them, the icons and the commands stay. The last translation is kept, so the next session opens with it.
+
+**While Claude works.** A message goes into the running turn, and Claude usually answers it after the tool call at hand, then goes on. It reaches Claude as a note from this mod that quotes your message. Where Claude does not answer it in the chat, the mod sends it again as your own message once the turn ends. A slash command waits for the turn to end; for `/compact` the button shows `⏳` until it has run.
+
+### Your own set
+
+The option **Quick messages** holds the whole set: `icon name = message`, with a semicolon between the entries.
+
+```
+📦 Compact = /compact; 📊 Status = Brief status; 🚀 Release = Yes, release it; 🔍 = Audit the last change
+```
+
+- The icon is an emoji before the name, and may be left out. An icon alone makes the narrowest button.
+- A message with no name is its own name. A name is cut at 30 characters, a message at 300.
+- A message that starts with `/` is a command, run as you would type it.
+- The equals sign needs a space on both sides.
+- A long set wraps onto more rows, under the bars.
+- An empty option takes the menu and its button away.
+
+Set it on the plugin's configuration screen, or from a shell, then run `/reload-plugins` in the session:
+
+```
+echo '{"quickMessages": "📦 Compact = /compact; 🚀 Release = Yes, release it"}' | claude plugin configure usage-band@perky-team --values-stdin
+```
+
+### What it costs and what it sends
+
+To translate the menu, the mod sends Haiku, through your own Claude Code session, the first 40 characters of up to five of your latest messages (quotes, code and links left out) and the texts of the menu. That is one short request when a session starts, one when you change to another alphabet, and one after every ten messages of yours. They count toward the same limits as the rest of your use. A set of commands alone, or an empty one, sends nothing. The rest of the row makes no requests.
 
 ## Reading it
 
@@ -100,12 +147,13 @@ Installed at the user scope, the mod loads in every session started after that. 
 
 ## Update, disable, remove
 
-Update to the latest version, then restart the session:
+Update to the latest version, then run `/reload-plugins` in the session, or restart it:
 
 ```
-claude plugin marketplace update perky-team
 claude plugin update usage-band@perky-team
 ```
+
+To have updates come by themselves, turn on auto-update for the marketplace, once on each computer: in a terminal session run `/plugin`, open Marketplaces, pick `perky-team` and enable auto-update. Auto-update is off for every marketplace but Anthropic's own, and only you can turn it on.
 
 Switch the mod off and on again without removing it:
 
@@ -166,8 +214,12 @@ The row is redrawn after every turn and every 30 seconds.
 
 **An update changed nothing.**
 
-- An update applies when the session restarts.
-- Run `claude plugin marketplace update perky-team` before `claude plugin update`: the second command reads the catalog the first one refreshes.
+- An update applies after `/reload-plugins`, or when the session restarts.
+- The desktop app offers an update only once its copy of the catalog is fresh: run `claude plugin update usage-band@perky-team` in a shell, which refreshes it first, or turn on auto-update as above.
+
+**The menu is in the wrong language.**
+
+- It follows your own messages, and one shorter than eight letters says too little to go by. It is looked at again at a change of alphabet, and after every ten messages of yours.
 
 ## Development
 
@@ -182,13 +234,13 @@ To run the mod from this folder while changing it:
 claude --plugin-dir plugins/usage-band
 ```
 
-The code is three files under `hooks/`: `format.ts` holds the arithmetic and the text, `svg.ts` draws the picture, `register.tsx` hooks the engine's events and returns the row. The pictures in `docs/` are drawn by `svg.ts` itself on sample figures: after a change to the picture, run this from `plugins/usage-band` (Node 23.6 or later, which runs TypeScript as it is):
+The code is four files under `hooks/`: `format.ts` holds the arithmetic and the text, `quick.ts` the quick messages, `svg.ts` draws the picture, `register.tsx` hooks the engine's events and returns the row. The pictures in `docs/` are drawn by `svg.ts` itself on sample figures: after a change to the picture, run this from `plugins/usage-band` (Node 23.6 or later, which runs TypeScript as it is):
 
 ```
 node scripts/pictures.ts
 ```
 
-The pictures show the activity mark, the meters and the notes. The compact button is a native button of the app, not part of the SVG, so they leave it out.
+The pictures show the activity mark, the meters and the notes. The menu button is a native button of the app, not part of the SVG, so they leave it out.
 
 See [CHANGELOG.md](CHANGELOG.md) for the history of versions.
 
