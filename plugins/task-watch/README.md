@@ -134,12 +134,13 @@ Or at the prompt of a terminal session:
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `perky-team/claude-mods`, then Add plugin.
 
-Update, then restart the session:
+Update, then run `/reload-plugins` in the session, or restart it:
 
 ```
-claude plugin marketplace update perky-team
 claude plugin update task-watch@perky-team
 ```
+
+To have updates come by themselves, turn on auto-update for the marketplace, once on each computer: in a terminal session run `/plugin`, open Marketplaces, pick `perky-team` and enable auto-update. Auto-update is off for every marketplace but Anthropic's own, and only you can turn it on.
 
 Remove:
 
@@ -172,7 +173,7 @@ To write the line, the mod sends the watcher model, through your own Claude Code
 - the name and the command line of each background command, cut to 300 characters;
 - the last 2,500 characters of its output;
 - the last words of each agent, cut to 800 characters, its last eight tool calls (the tool and the file, command or pattern it acted on, cut to 80 characters), and how long ago its token count last grew;
-- with the language set to `auto`, the first 200 characters of your last message, as a sample of the language.
+- with the language set to `auto`, the first 40 characters of up to five of your latest messages, as a sample of the language.
 
 If the output of your commands may hold secrets, they are in what is sent. Nothing goes anywhere else, and nothing is sent while no work is in the background.
 
@@ -216,7 +217,7 @@ Requires Claude Code 2.1.319 or later.
 
 **The line is in the wrong language.**
 
-- With `auto`, the language is taken from your last own message in the session, its quotes, code and links left out; in a new session, from the last one before.
+- With `auto`, the language is taken from your five latest messages in the session, their quotes, code and links left out; in a new session, from the last ones before. One message in another language does not turn it.
 - Until the first look, twenty seconds after the work starts, the row shows the name the session gave the work, which may be in English. After it, the watcher's own name for it, in your language.
 - Set the option to a language by name to fix it for good.
 
