@@ -184,11 +184,14 @@ test('earlier runs of a command give its usual time', async () => {
 
 test('the watcher is told which language to write in', async () => {
   expect(sampleOf('  ничего   не\nпроисходит ')).toBe('ничего не происходит')
-  expect(sampleOf('x'.repeat(500)).length).toBe(200)
+  expect(sampleOf('x'.repeat(500)).length).toBe(40)
   // A language named in the options wins; `auto` follows the person's message.
-  expect(systemPrompt('German', 'ничего не происходит').includes('in German:')).toBe(true)
-  expect(systemPrompt('auto', 'ничего не происходит').includes('written in: «ничего не происходит»')).toBe(true)
-  expect(systemPrompt('Auto', '').includes('in English:')).toBe(true)
+  expect(systemPrompt('German', ['ничего не происходит'])).toContain('"language": first, always German.')
+  expect(systemPrompt('German', ['ничего не происходит'])).not.toContain('ничего')
+  expect(systemPrompt('auto', ['ничего не происходит', 'run it again'])).toContain('«ничего не происходит», «run it again»')
+  expect(systemPrompt('Auto', [])).toContain('"language": first, always English.')
+  // The answer names the language before it writes in it.
+  expect(systemPrompt('auto', [])).toContain('{"language": string, "statuses"')
 })
 
 test('servers and watchers are told from work that should end', async () => {
@@ -595,7 +598,11 @@ test('the language sample leaves out what is not the person\'s own words', async
   ).toBe('это поправишь?')
   expect(sampleOf('```\nTraceback (most recent call last)\n```\nпочему падает?')).toBe('почему падает?')
   expect(isOwnWords('task-watch: the background command "x" may need attention.')).toBe(false)
-  expect(isOwnWords('<task-notification>')).toBe(false)
+  expect(isOwnWords('This session is being continued from a previous conversation that ran out of context.')).toBe(false)
+  expect(isOwnWords('Base directory for this skill: /x')).toBe(false)
+  // What the app wraps around a message goes, the message stays.
+  expect(sampleOf('<task-notification>\n<task-id>b1</task-id>\n</task-notification>')).toBe('')
+  expect(sampleOf('<artifact-view-context>\nThe user is viewing a page\n</artifact-view-context>\nпочему пусто?')).toBe('почему пусто?')
   expect(isOwnWords('почему?')).toBe(true)
 })
 
@@ -969,11 +976,38 @@ test('the language sample: a slash command or a short word is no sample; the sto
   await $.prompt.submit({ text: 'yes', origin: { kind: 'composer' }, wait: false })
   await $.prompt.submit({ text: '/compact', origin: { kind: 'composer' }, command: { name: 'compact', args: '', text: '/compact' }, wait: false } as never)
   await clock.advance(5 * MINUTE)
-  expect(state.calls.at(-1)!.system).toContain('«собери релиз и прогони тесты»')
+  // The earlier version's one message stays among the samples, the new one last.
+  expect(state.calls.at(-1)!.system).toContain('«проверь сборку пожалуйста», «собери релиз и прогони тесты»')
+  expect(state.calls.at(-1)!.system).not.toContain('yes')
+
+  // Five are kept, the oldest go.
+  for (const n of ['один', 'два', 'три', 'четыре', 'пять']) {
+    await $.prompt.submit({ text: `сообщение номер ${n}`, origin: { kind: 'composer' }, wait: false })
+  }
+
+  await clock.advance(5 * MINUTE)
+  expect(state.calls.at(-1)!.system).toContain('like this: «сообщение номер один», ')
+  expect(state.calls.at(-1)!.system).toContain(', «сообщение номер пять».')
 
   expect(isSample('/compact now please')).toBe(false)
   expect(isSample('yes')).toBe(false)
   expect(isSample('почему падает')).toBe(true)
+  expect(isSample('<b never closed, and English words')).toBe(false)
+  // A few signs of a dense script say what a word says elsewhere.
+  expect(isSample('测试失败了')).toBe(true)
+})
+
+test('a command of several lines with no description is named on one', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const command = 'cd /tmp/work\nfor c in a b; do\n  make $c\ndone'
+  const { bash } = many(on, { [command]: 'n1' })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command, run_in_background: true })
+  expect((await rowsShown($))[0]).toContain('cd /tmp/work for c in a b; do make $c done')
 })
 
 test('acknowledge: service work turns ◆, and no id is answered with what is followed', async ($, on) => {

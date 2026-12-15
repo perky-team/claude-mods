@@ -2,6 +2,13 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.0 - 2026-12-15
+
+- The rows keep to your language better. The watcher names the language before it writes in it; asked for the lines alone, it often kept to the English of the output it read.
+- The language is told by your five latest messages, not by the last one, so a pasted error or one message in another language does not turn it. The start of each is sent, 40 characters, where it was 200 characters of one.
+- What the app wraps around a message (the page it was sent from, a notice), the summary of a compacted conversation and a skill's text are no longer taken for your words. A short message in Chinese, Japanese or Korean now counts.
+- A command of several lines with no description is named on one line, so its row is no taller than the others.
+
 ## 1.4.1 - 2026-12-03
 
 - An agent that works through tool calls and writes no words is no longer taken for a silent one. The watcher now reads the agent's latest tool calls (`Edit src/Header.tsx`, `Bash npm run lint`) and how long ago its token count last grew, and is told to judge an agent by its actions and activity, not by the age of its last words. Before, an agent editing files for twenty minutes without a message woke the main model as "no output".

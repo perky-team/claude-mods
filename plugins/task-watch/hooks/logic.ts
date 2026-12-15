@@ -201,22 +201,25 @@ export const formatSpan = (ms: number): string => {
 }
 
 // Whether a user row of the transcript is the person's own words: not a tool
-// result (no text) and not a notice the engine framed in tags or brackets.
+// result (no text), a summary of the conversation before, a skill's text or
+// another mod's message. What the app framed in tags, `sampleOf` leaves out.
 export const isOwnWords = (text: string): boolean => {
   const start = text.trim()
 
-  return start !== '' && !start.startsWith('<') && !start.startsWith('[') && !/^(⚠ )?task-watch\b/.test(start)
+  return start !== '' && !/^(\[|(⚠ )?task-watch\b|This session is being continued from|Base directory for this skill|The \S+ plugin sent a message)/.test(start)
 }
 
 // How soon after work starts it is first looked at.
 export const FIRST_LOOK_MS = 20 * 1000
 
 // The start of a message of the person's own, kept as a sample of their language.
-// What is left out first: comments, quoted lines, code and links, which are
-// often in another language than the person writes in.
+// What is left out first: what the app wraps around a message (the page it was
+// sent from, a notice), comments, quoted lines, code and links, which are often
+// in another language than the person writes in.
 export const sampleOf = (text: string): string =>
   text
     .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`]*`/g, ' ')
     .split('\n')
@@ -225,12 +228,22 @@ export const sampleOf = (text: string): string =>
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 200)
+    .slice(0, 40)
+
+// Scripts that say in two or three signs what takes a word elsewhere.
+const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
 
 // Whether a message of the person's says enough of their language to write
 // in: a slash command or a word such as "ok" or "yes" does not.
 export const isSample = (text: string): boolean =>
-  !text.trimStart().startsWith('/') && (text.match(/\p{L}/gu)?.length ?? 0) >= 8
+  !/^\s*[/<[]/.test(text) && ((text.match(/\p{L}/gu)?.length ?? 0) >= 8 || (text.match(DENSE)?.length ?? 0) >= 4)
+
+// How many messages the language is told by: one pasted or quoted in another
+// language does not turn it, where a single message did.
+const SAMPLES = 5
+
+export const withSample = (samples: readonly string[], text: string): string[] =>
+  isSample(text) ? [...samples, text].slice(-SAMPLES) : [...samples]
 
 export const tail = (text: string, limit: number): string => (text.length > limit ? `…${text.slice(-limit)}` : text)
 
@@ -251,6 +264,10 @@ export type Facts = {
   // An agent's latest tool calls, newest last ("Edit src/app.tsx").
   actions?: string[]
 }
+
+// The session's name for work on one line: a command with no description is
+// named by its own start, whose line breaks would make the row taller.
+export const labelOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 60)
 
 // What the row calls the work: the watcher's name for it, in the person's
 // language, once it gave one; until then the name the session gave it.
@@ -284,22 +301,29 @@ export const describe = (facts: Facts): string => {
   return lines.join('\n')
 }
 
-// The language the watcher writes in: the one named, or with `auto` that of
-// the person's own message; English where there is no message to go by.
-const languageRule = (language: string, sample: string): string =>
+// What the answer's "language" says: the one named, or with `auto` that of the
+// person's latest messages; English where there is none to go by. Told to give
+// "the English name of the language", a small model answered "English".
+const languageRule = (language: string, samples: readonly string[]): string =>
   language.toLowerCase() !== 'auto'
-    ? `in ${language}`
-    : sample
-      ? `in the language this message of the person's is written in: «${sample}»`
-      : 'in English'
+    ? `always ${language}`
+    : samples.length > 0
+      ? `the language the messages of the person above are written in: "Russian" for Russian ones, "English" only for English ones. The work and its output do not count, nor do words of another language inside a message (names, terms, pasted logs)`
+      : 'always English'
 
-export const systemPrompt = (language: string, sample: string): string => {
-  const tongue = languageRule(language, sample)
+// The answer names the language before anything is written in it: asked for the
+// lines alone, a small model often kept to the language of the output it read.
+export const systemPrompt = (language: string, samples: readonly string[]): string => {
+  const tongue = 'in the language you named in "language"'
 
   return [
     'You watch background work for a coding assistant and report on it to the person waiting.',
+    ...(language.toLowerCase() === 'auto' && samples.length > 0
+      ? [`The person's latest messages start like this: ${samples.map(text => `«${text}»`).join(', ')}.`]
+      : []),
     'You are given facts about each piece of work: what it is, how long it has run, how long such runs usually take, when its output last changed, and the end of its output.',
-    'Answer with one JSON object and nothing else: {"statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
+    'Answer with one JSON object and nothing else: {"language": string, "statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
+    `"language": first, ${languageRule(language, samples)}.`,
     `"statuses": for each Id, one line, at most 80 characters, ${tongue}: what that work is doing right now and how far along it is, read from its output, such as "3 of 8 suites passed". No preamble, no quotes, no line breaks, no time figures (the row shows those).`,
     '"verdict": "suspect" only when the facts show a problem: errors or failures in the output, the same step or retry repeating, a run far longer than usual, or output that stopped changing where it should not. Work that is simply slow, or quiet while it builds or downloads, is "ok".',
     'An agent works through tool calls and may write no words for a long time: one whose latest actions move on and whose last activity is recent is at work, never "suspect" for silence. Judge an agent by its actions and activity, not by how old its last words are.',

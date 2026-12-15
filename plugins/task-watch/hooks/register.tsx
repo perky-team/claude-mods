@@ -3,7 +3,7 @@ import type { Register } from 'claude-code'
 
 import { MARK, THEME, barRuns, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
-import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notices, readSettings, sampleOf } from './logic'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, labelOf, notices, readSettings, sampleOf } from './logic'
 import { LINGER_MS, acknowledge, clearStale, finish, follow, look, remember, resumed, syncAgents } from './watch'
 
 // The same values `watch.ts` writes: an atom is named where it is read.
@@ -89,7 +89,7 @@ export const register: Register = (on, options) => {
         await follow($, {
           kind: 'command',
           id,
-          label: asText(input.description) || command.slice(0, 60),
+          label: labelOf(asText(input.description)) || labelOf(command),
           command,
           outputPath: asText(answer.backgroundOutputPath) || null,
           toolUseId: e.tool_use_id,

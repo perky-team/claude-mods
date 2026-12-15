@@ -15,6 +15,7 @@ import {
   isSample,
   isService,
   isStalled,
+  labelOf,
   mayAlert,
   nameOf,
   needsWatcher,
@@ -29,6 +30,7 @@ import {
   tail,
   usual,
   wakeText,
+  withSample,
   withRun,
   WATCHER_TIMEOUT_MS,
 } from './logic'
@@ -36,18 +38,26 @@ import type { Durations, Facts, Settings } from './logic'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
 const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
-const sample = atom({ plugin: 'task-watch', key: 'sample' } as const, '')
+const samples = atom({ plugin: 'task-watch', key: 'samples' } as const, [])
 // Agents whose end was already shown. One that ended with background work of
 // its own still lists as waiting, which is not work at hand: it is followed
 // again only when a turn of its own starts.
 const settled = atom({ plugin: 'task-watch', key: 'settled' } as const, [])
 
 const DURATIONS = 'durations'
+const SAMPLES = 'samples'
+// Where 1.4 kept the one message it went by.
 const SAMPLE = 'sample'
 // An output file past this is judged by its age alone: its end is not read.
 const READ_LIMIT = 1_000_000
 // How long the row of ended work stays.
 export const LINGER_MS = 60 * 1000
+
+// The samples in the store: a list, or the one message of an earlier version.
+const keptSamples = (list: unknown, one: unknown): string[] =>
+  (Array.isArray(list) ? list : [one])
+    .filter((text): text is string => typeof text === 'string')
+    .reduce((all: string[], text) => withSample(all, sampleOf(text)), [])
 
 async function durationsOf($: EngineInterface): Promise<Durations> {
   const stored: unknown = await $.store.get(DURATIONS)
@@ -125,7 +135,7 @@ export async function syncAgents($: EngineInterface): Promise<void> {
       await follow($, {
         kind: 'agent',
         id: agent.id,
-        label: agent.description || agent.type,
+        label: labelOf(agent.description || agent.type),
         command: '',
         outputPath: null,
       })
@@ -266,32 +276,27 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
   }
 
   // Before the person has typed anything since the mod loaded, their last own
-  // message in the transcript says which language they read; failing that, the
-  // last one any session of theirs kept.
-  if ((await read($, sample)) === '') {
-    let found = ''
+  // messages in the transcript say which language they read; failing those, the
+  // last ones any session of theirs kept.
+  if ((await read($, samples)).length === 0) {
+    let found: string[] = []
 
     try {
       const rows = await $.session.messages({ last: 200 })
 
-      found = [...(Array.isArray(rows) ? rows : [])]
-        .reverse()
+      found = (Array.isArray(rows) ? rows : [])
         .filter(row => row.role === 'user' && isOwnWords(row.text))
-        .map(row => sampleOf(row.text))
-        .find(isSample) ?? ''
+        .reduce((all: string[], row) => withSample(all, sampleOf(row.text)), [])
     } catch {
       // No transcript to read.
     }
 
-    if (found === '') {
-      const kept: unknown = await $.store.get(SAMPLE)
-
-      found = typeof kept === 'string' ? kept : ''
+    if (found.length === 0) {
+      found = keptSamples(await $.store.get(SAMPLES), await $.store.get(SAMPLE))
     }
 
-    if (found !== '') {
-      await update($, sample, () => found)
-    }
+    // What was typed while the store was read stands.
+    await update($, samples, now => (now.length > 0 ? now : found))
   }
 
   // A service whose output has not moved since the last look gives the
@@ -303,7 +308,7 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
     try {
       const reply = await $.model.complete({
         model: settings.model,
-        system: systemPrompt(settings.language, await read($, sample)),
+        system: systemPrompt(settings.language, await read($, samples)),
         prompt: asked.map(describe).join('\n\n---\n\n'),
         maxTokens: replyTokens(asked.length),
         timeoutMs: WATCHER_TIMEOUT_MS,
@@ -467,13 +472,13 @@ export async function look($: EngineInterface, settings: Settings): Promise<void
   }
 }
 
-// The person's own message, kept as the sample of the language to write in,
+// The person's own message, kept among the samples of the language to write in,
 // for this session and as the fallback of the next.
 export async function remember($: EngineInterface, text: string): Promise<void> {
   if (!isSample(text)) {
     return
   }
 
-  await update($, sample, () => text)
-  await $.store.set(SAMPLE, text)
+  await update($, samples, all => withSample(all, text))
+  await $.store.set(SAMPLES, await read($, samples))
 }
