@@ -6,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 import type { QuickItem } from '../types'
 
 export const QUICK_DEFAULT =
-  "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply"
+  "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
 
 const flat = (text: string, limit: number): string => {
   const line = text.replace(/\s+/g, ' ').trim()
