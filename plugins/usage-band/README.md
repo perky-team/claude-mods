@@ -72,7 +72,7 @@ A press on `🗨︎` opens the menu, a press on a button of it sends that messag
 
 ```
 🗨︎  ███42%░░░░ …
-[ 📦 Compact ] [ 📊 Status ] [ 🧭 What's next ] [ ❓ Ask me ] [ 💡 Simpler ]
+[ 📦 Compact ] [ 📊 Status ] [ 🧭 What's next ] [ ❓ Ask me ] [ 💡 Simpler ] [ 🚀 Release ]
 ```
 
 | Button | What it sends |
@@ -82,6 +82,7 @@ A press on `🗨︎` opens the menu, a press on a button of it sends that messag
 | 🧭 What's next | What's next? |
 | ❓ Ask me | Ask me questions if you have any |
 | 💡 Simpler | Explain it more simply |
+| 🚀 Release | Make the release |
 
 **Language.** The names and the messages are shown and sent in the language you write in: a small model (Haiku) translates them, the icons and the commands stay. The last translation is kept, so the next session opens with it.
 
@@ -92,20 +93,21 @@ A press on `🗨︎` opens the menu, a press on a button of it sends that messag
 The option **Quick messages** holds the whole set: `icon name = message`, with a semicolon between the entries.
 
 ```
-📦 Compact = /compact; 📊 Status = Brief status; 🚀 Release = Yes, release it; 🔍 = Audit the last change
+📦 Compact = /compact; 📊 Status = Brief status; 🔁 Again = Run the tests again; 🔍 = Audit the last change
 ```
 
 - The icon is an emoji before the name, and may be left out. An icon alone makes the narrowest button.
 - A message with no name is its own name. A name is cut at 30 characters, a message at 300.
 - A message that starts with `/` is a command, run as you would type it.
 - The equals sign needs a space on both sides.
+- A set of your own takes the place of the standard one, so an update that adds a button does not change it.
 - A long set wraps onto more rows, under the bars.
 - An empty option takes the menu and its button away.
 
 Set it on the plugin's configuration screen, or from a shell, then run `/reload-plugins` in the session:
 
 ```
-echo '{"quickMessages": "📦 Compact = /compact; 🚀 Release = Yes, release it"}' | claude plugin configure usage-band@perky-team --values-stdin
+echo '{"quickMessages": "📦 Compact = /compact; 🔁 Again = Run the tests again"}' | claude plugin configure usage-band@perky-team --values-stdin
 ```
 
 ### What it costs and what it sends

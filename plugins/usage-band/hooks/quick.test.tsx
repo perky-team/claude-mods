@@ -12,7 +12,7 @@ type On = Parameters<typeof mock.clock>[0]
 
 // What sits beneath the mod: a session with a transcript, a model and a prompt.
 const engine = (on: On, rows: string[] = []) => {
-  const state = { asked: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, toasts: [] as string[] }
+  const state = { asked: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}, {"label": "Релиз", "text": "сделай релиз"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, toasts: [] as string[] }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -53,7 +53,7 @@ const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
 const DONE = { answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as const
 
 test('the option is a list of names and messages; a message may stand alone', async () => {
-  expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler'])
+  expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
   expect(quickItems(' a ;; Run it = npm test --x=5\n-y; set x=5 ; B = a')).toEqual([{ label: 'a', text: 'a' }, { label: 'Run it', text: 'npm test --x=5 -y' }, { label: 'set x=5', text: 'set x=5' }])
   expect(quickItems('  ')).toEqual([])
   expect(quickItems('please run every test in the repository')[0]?.label).toBe('please run every test in the r…'.slice(0, 29) + '…')
@@ -127,6 +127,7 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
     expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('📊 Статус')
     expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦 Compact')
     expect((await ui.find({ key: 'quick-4' }))?.props.label).toBe('💡 Проще')
+    expect((await ui.find({ key: 'quick-5' }))?.props.label).toBe('🚀 Релиз')
     expect(state.submitted).toEqual([])
     await ui.press({ key: 'quick-2' })
     expect(state.submitted).toEqual([{ text: 'что дальше?', asUser: true }])
@@ -218,7 +219,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
 
 test('another language is asked for once; the last translation opens the next session', async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { quick: { source: quickItems(undefined), buttons: ['статус', 'дальше?', 'вопросы?', 'проще'].map(text => ({ label: text, text })) } })
+  mock.store(on, { quick: { source: quickItems(undefined), buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
   const state = engine(on)
 
   await $.session.start(START)
@@ -246,7 +247,7 @@ test('another language is asked for once; the last translation opens the next se
   await say('please run every test in the repository and tell me about all of them')
   expect(await labels()).toEqual(['📊 Статус', '🧭 Дальше'])
   const before = state.asked.length
-  state.reply = '{"language": "English", "buttons": [{"label": "Status", "text": "brief status"}, {"label": "Next", "text": "what\'s next?"}, {"label": "Ask", "text": "any questions?"}, {"label": "Simpler", "text": "simpler"}]}'
+  state.reply = '{"language": "English", "buttons": [{"label": "Status", "text": "brief status"}, {"label": "Next", "text": "what\'s next?"}, {"label": "Ask", "text": "any questions?"}, {"label": "Simpler", "text": "simpler"}, {"label": "Release", "text": "make the release"}]}'
   await say('please go on with the work')
   expect(state.asked.length).toBe(before + 1)
   expect(await labels()).toEqual(['📊 Status', '🧭 Next'])

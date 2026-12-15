@@ -1410,3 +1410,18 @@ test('a compaction and a new auto-compact point show at once, with no turn after
   expect(await bar()).toBe('██░50%····')
   await ui.unmount()
 })
+
+test('the rows of several mods come to a desktop as one piece; one row, and a terminal, stay as they are', async ($, on) => {
+  const row = (plugin: string) => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } })
+  const stack = (rows: ReturnType<typeof row>[]) => ({ type: 'Box' as const, props: { flexDirection: 'column' as const }, children: rows.map(r => r.tree) })
+
+  on('ui.render', { component: 'AbovePromptList' }, (_, e) => stack([...e.props.rows] as ReturnType<typeof row>[]))
+
+  const drawn = (surface: 'desktop' | 'terminal', rows: ReturnType<typeof row>[]) =>
+    $.ui.render({ component: 'AbovePromptList', surface, props: { ...BAND.props, rows } } as never) as Promise<unknown>
+  const two = [row('usage-band'), row('task-watch')]
+
+  expect(await drawn('desktop', two)).toMatchObject({ type: 'Box', props: { flexDirection: 'column', gap: 'sm' }, children: two.map(r => ({ type: 'Box', children: [r.tree] })) })
+  expect(await drawn('desktop', two.slice(0, 1))).toMatchObject(stack(two.slice(0, 1)))
+  expect(await drawn('terminal', two)).toMatchObject(stack(two))
+})

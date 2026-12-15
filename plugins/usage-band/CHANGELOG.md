@@ -2,6 +2,11 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.15.0 - 2026-12-15
+
+- A new quick message in the standard set: 🚀 Release, which sends "Make the release" in your language.
+- In Claude Code Desktop the rows of several mods stand close together above the prompt, with no line between them; the app set them far apart. The mod arranges every mod's row there, not only its own.
+
 ## 1.14.0 - 2026-12-15
 
 ### Added

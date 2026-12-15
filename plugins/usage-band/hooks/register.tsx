@@ -406,6 +406,32 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // The desktop sets the rows of several mods far apart, with a line between,
+  // when the band comes to it as a bare stack of them. Within a Box of one more
+  // prop the stack is one piece to it, and the space between is this Box's: the
+  // same step as between the bars and the menu. Each row is drawn by itself, as
+  // the engine's own stack of several has no space.
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const { rows } = e.props
+
+    if (e.surface !== 'desktop' || rows.length < 2) {
+      return next(e)
+    }
+
+    const { Box } = $.ui.resolve(e)
+    const bands = []
+
+    for (const row of rows) {
+      bands.push(await next({ ...e, props: { ...e.props, rows: [row] } }))
+    }
+
+    return (
+      <Box flexDirection="column" gap="sm">
+        {bands}
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const figures = await read($, snapshot)
     // Read for the redraw alone: the write every 30 seconds brings the hook back.
