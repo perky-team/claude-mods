@@ -18,12 +18,8 @@ export type Compaction = { tokens: number; at: number; window: number }
 // written to it, and sent with neither.
 export type Cache = { read: number; write: number; plain: number }
 
-// A button of the menu: its name, the message or slash command it sends, and
-// the emoji before the name.
-export type QuickItem = { label: string; text: string; icon?: string }
-
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; menu: boolean; compactQueued: boolean; inTurn: boolean; explaining: boolean; quick: QuickItem[]; cache: { last: Cache | null; session: Cache } }
+    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; explaining: boolean; cache: { last: Cache | null; session: Cache }; samples: string[] }
   }
 }

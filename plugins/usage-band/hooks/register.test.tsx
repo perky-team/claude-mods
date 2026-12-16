@@ -2,7 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTask, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine, NOT_READ } from './format'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
+import { WORDS } from './words'
 
 const BAND = {
   plugin: 'usage-band',
@@ -399,8 +400,7 @@ test('commands in the background are counted until the engine reports them ended
   expect(formatCommands(2)).toBe('▣ 2')
   expect(isTimer('sleep 290')).toBe(true)
   expect(isTimer('sleep 5 && make')).toBe(false)
-  expect(endedTask('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>')).toBe('b1')
-  expect(endedTask('hello')).toBe(null)
+  expect(endedTasks('hello')).toEqual([])
   // Joined notices each end their task.
   expect(endedTasks('<task-notification><task-id>b1</task-id></task-notification>\n<task-notification><task-id> b2 </task-id></task-notification>')).toEqual(['b1', 'b2'])
 
@@ -517,97 +517,6 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect(picture.source.includes('class="f" style="--lf:#15803d"')).toBe(true)
   expect(picture.source.includes('class="s" style="--ls:#6b7280"')).toBe(true)
   expect((picture.source.match(/fill="#[0-9a-f]{6}"/g) ?? []).length).toBe((picture.source.match(/--lf:/g) ?? []).length)
-})
-
-test('the button opens a menu, and /compact in it compacts', async ($, on) => {
-  const clock = mock.clock(on)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  on('agent.list', () => ({ value: [] }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  // How the engine answers: /compact runs, or is refused; the direct call, as
-  // in a desktop's session, refused.
-  let commandRefused = ''
-  const ran: string[] = []
-  let direct = 0
-  on('command.run', (_, e) => {
-    if (commandRefused) {
-      throw new Error(commandRefused)
-    }
-
-    ran.push(e.command)
-
-    return { text: 'Compacted' }
-  })
-  on('session.compact', () => {
-    direct += 1
-    throw new Error('usage-band: $.session.compact: not available in a headless (-p / SDK) session yet')
-  })
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-
-  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
-
-  for (const surface of ['terminal', 'desktop'] as const) {
-    ran.length = 0
-    toasts.length = 0
-    const ui = await $.ui.mount({ ...BAND, surface })
-    // The glyph is the label: a desktop draws a Button's label alone.
-    const button = async () => (await ui.find({ type: 'Button' }))?.props
-
-    expect(await button()).toMatchObject({ label: '\u{1F5E8}\uFE0E', plain: true })
-    expect((await button())?.variant).toBeUndefined()
-    // Under the pointer a card says what it opens, hidden at rest and laid over the row.
-    const tip = (await ui.findAll({ type: 'Box' })).find(box => box.props.display === 'none')
-    expect(tip?.props).toMatchObject({ position: 'absolute', display: 'none' })
-    expect((await ui.find({ type: 'Text', text: 'Quick messages and commands' }))?.text).toBe('Quick messages and commands')
-
-    // A press opens the menu and runs nothing; another closes it.
-    expect(await ui.find({ key: 'compact' })).toBeUndefined()
-    await ui.press({ key: 'menu' })
-    expect(await button()).toMatchObject({ label: '\u{1F5E8}\uFE0E', variant: 'primary' })
-    expect(await ui.find({ type: 'Text', text: 'Quick messages and commands' })).toBeUndefined()
-    expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦 Compact')
-    await ui.press({ key: 'menu' })
-    expect(await ui.find({ key: 'compact' })).toBeUndefined()
-    expect(ran).toEqual([])
-
-    // A pick runs /compact once, as the person would type it, and closes it.
-    await ui.press({ key: 'menu' })
-    await ui.press({ key: 'compact' })
-    expect(await ui.find({ key: 'compact' })).toBeUndefined()
-    expect(ran).toEqual(['compact'])
-    expect((await button())?.label).toBe('\u{1F5E8}\uFE0E')
-    await ui.unmount()
-  }
-
-  // During a turn it says the compaction waits for the turn's end, which the
-  // engine's queue of commands sees to.
-  toasts.length = 0
-  await $.turn.start({ text: 'go', turnId: 't1' })
-  const busy = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await busy.press({ key: 'menu' })
-  await busy.press({ key: 'compact' })
-  expect(toasts.at(-1)).toBe('Compaction will run when this turn ends')
-  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
-  await busy.unmount()
-
-  // Both ways refused: the engine's reason, without the plugin's name twice.
-  commandRefused = 'usage-band: compact cannot run here'
-  toasts.length = 0
-  const idle = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await idle.press({ key: 'menu' })
-  await idle.press({ key: 'compact' })
-  expect(direct).toBe(1)
-  // (A test's throwing hook is skipped: the reason is the kit's own here.)
-  expect(toasts.at(-1)?.startsWith('Not compacted: ')).toBe(true)
-  expect(toasts.at(-1)?.includes('usage-band:')).toBe(false)
-  expect((await idle.find({ type: 'Button' }))?.props.label).toBe('\u{1F5E8}\uFE0E')
-  await idle.unmount()
 })
 
 test('limits not read for five minutes are drawn faded, with their age', async ($, on) => {
@@ -750,12 +659,19 @@ test('the row starts with the session at work or done, read from the session its
   for (const isWorking of [true, false]) {
     const props = { ...BAND.props, isWorking }
     const terminal = await $.ui.mount({ ...BAND, props, surface: 'terminal' })
-    expect((await terminal.findAll({ type: 'Text' }))[0]?.text).toBe(isWorking ? '◌' : '✓')
+    const texts = await terminal.findAll({ type: 'Text' })
+    expect(texts[0]?.text).toBe('◔')
+    expect(texts[1]?.text).toBe(isWorking ? '◌' : '✓')
     await terminal.unmount()
 
-    // A desktop draws a turning arc, or a check, first in the row.
+    // A desktop draws the mod's gauge, then a turning arc or a check.
     const desktop = await $.ui.mount({ ...BAND, props, surface: 'desktop' })
-    const first = String((await desktop.findAll({ type: 'Svg' }))[0]?.props.source)
+    const sign = (await desktop.find({ type: 'Svg' }))?.props
+
+    expect(String(sign?.source)).toContain('<title>usage-band: how full')
+    // Only an interactive picture shows its tooltip.
+    expect(sign?.isInteractive).toBe(true)
+    const first = String((await desktop.findAll({ type: 'Svg' }))[1]?.props.source)
     expect(first.includes('animateTransform')).toBe(isWorking)
     expect(first.includes(isWorking ? '<title>Working</title>' : '<title>Done: no turn, agent or command is running</title>')).toBe(true)
     await desktop.unmount()
@@ -780,11 +696,11 @@ test('on a phone each meter has a row and a name, and a button says what they me
 
   const phone = await $.ui.mount({ ...BAND, surface: 'mobile' })
   const pictures = (await phone.findAll({ type: 'Svg' })).map(svg => String(svg.props.source))
-  // The state mark, then the context with the notes, then one row for each limit.
-  expect(pictures).toHaveLength(4)
-  expect(pictures[1]!.includes('>ctx</text>')).toBe(true)
-  expect(pictures[2]!.includes('>5h</text>')).toBe(true)
-  expect(pictures[3]!.includes('>7d</text>')).toBe(true)
+  // The gauge, the state mark, then the context with the notes, then one row for each limit.
+  expect(pictures).toHaveLength(5)
+  expect(pictures[2]!.includes('>ctx</text>')).toBe(true)
+  expect(pictures[3]!.includes('>5h</text>')).toBe(true)
+  expect(pictures[4]!.includes('>7d</text>')).toBe(true)
   // Each row is narrow enough for a phone held upright.
   expect(Math.max(...(await phone.findAll({ type: 'Svg' })).map(svg => Number(svg.props.width)))).toBeLessThan(300)
   expect(await phone.find({ type: 'Text', text: /even spend/ })).toBeFalsy()
@@ -800,7 +716,7 @@ test('on a phone each meter has a row and a name, and a button says what they me
 
   // The desktop keeps its one row, with no button to explain.
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect(await desktop.findAll({ type: 'Svg' })).toHaveLength(2)
+  expect(await desktop.findAll({ type: 'Svg' })).toHaveLength(3)
   expect(await desktop.find({ key: 'explain' })).toBeFalsy()
   await desktop.unmount()
 })
@@ -898,7 +814,7 @@ test('limits a starting session holds are faded until a reading of its own', asy
 
     return {
       dim,
-      said: source.includes(`5-hour limit 32% · resets ${formatReset(fiveHourReset)} · ${NOT_READ}`),
+      said: source.includes(`5-hour limit 32% · resets ${formatReset(fiveHourReset)} · not read in this session yet`),
       line: source.includes('\nNot read in this session yet</title>'),
     }
   }
@@ -1045,132 +961,9 @@ test('the terminal draws the notes and the time left in theme colors', async ($,
   expect(color('▣ 1')).toBe('suggestion')
   expect(color(' 00:50')).toBe('success')
   expect(color(' 6:00:50')).toBe('error')
-  // No hex in the terminal's line; the compact button's card alone is drawn
-  // in fixed colors, on a ground of its own.
-  expect(texts.filter(t => t.text !== 'Quick messages and commands').some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
+  // No hex in the terminal's line.
+  expect(texts.some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
   await ui.unmount()
-})
-
-test('the compact button: its hourglass, a press while it runs, and a command that never ends', async ($, on) => {
-  const clock = mock.clock(on)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000, percent: 42 }, rateLimits: [] } }))
-  on('agent.list', () => ({ value: [] }))
-  // The command is taken and never settles.
-  on('command.run', () => new Promise<never>(() => {}))
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-
-  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
-
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const button = async () => (await ui.find({ type: 'Button' }))?.props
-
-  await ui.press({ key: 'menu' })
-  await ui.press({ key: 'compact' })
-  expect(await button()).toMatchObject({ label: '⏳︎', variant: 'primary' })
-
-  // No turn runs: a press says it is compacting, not that it waits.
-  await ui.press({ key: 'menu' })
-  await ui.press({ key: 'compact' })
-  expect(toasts.at(-1)).toBe('Compacting the conversation…')
-
-  // Five minutes on, the button lets go.
-  await clock.advance(5 * 60 * 1000 + 1)
-  expect((await button())?.label).toBe('\u{1F5E8}︎')
-
-  // A start puts it at rest at once.
-  await ui.press({ key: 'menu' })
-  await ui.press({ key: 'compact' })
-  expect((await button())?.label).toBe('⏳︎')
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await button())?.label).toBe('\u{1F5E8}︎')
-  // So is a menu left open from before it.
-  await ui.press({ key: 'menu' })
-  expect(await ui.find({ key: 'compact' })).toBeTruthy()
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await button())?.label).toBe('\u{1F5E8}︎')
-  expect(await ui.find({ key: 'compact' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('where the command is refused, the direct call compacts or says why not', async ($, on) => {
-  mock.clock(on)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  // The command refused: a test's throwing hook is skipped, and no command
-  // of that name is registered beneath.
-  on('command.run', () => {
-    throw new Error('refused')
-  })
-  let skip: string | null = null
-  on('session.compact', () => (skip === null ? ({ messages: [{ role: 'user', text: 'The conversation so far, summed up.', toolUses: [] }] }) : { skip }))
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
-
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const label = async () => (await ui.find({ type: 'Button' }))?.props.label
-
-  // The direct call compacts: nothing to say, the button back at rest.
-  await ui.press({ key: 'menu' })
-  await ui.press({ key: 'compact' })
-  expect(toasts).toEqual([])
-  expect(await label()).toBe('\u{1F5E8}︎')
-
-  // The direct call declines: its reason.
-  skip = 'nothing to compact'
-  await ui.press({ key: 'menu' })
-  await ui.press({ key: 'compact' })
-  expect(toasts.at(-1)).toBe('Not compacted: nothing to compact')
-  expect(await label()).toBe('\u{1F5E8}︎')
-  await ui.unmount()
-})
-
-test("a subagent's turn neither starts nor ends the main one", async ($, on) => {
-  mock.clock(on)
-  on('session.measure', (_, e) => ({ changed: e.changed }))
-  on('agent.list', () => ({ value: [] }))
-  on('turn.start', (_, e) => ({ turnId: e.turnId }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('command.run', () => ({ text: 'Compacted' }))
-  const toasts: string[] = []
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
-
-  // Whether a confirmed press says it waits for the turn's end.
-  const waits = async () => {
-    toasts.length = 0
-    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    await ui.press({ key: 'menu' })
-    await ui.press({ key: 'compact' })
-    await ui.unmount()
-
-    return toasts.includes('Compaction will run when this turn ends')
-  }
-  const end = (turnId: string, agentId?: string) =>
-    $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId, reason: 'answer', ...(agentId ? { agentId } : {}) } as never)
-
-  await $.turn.start({ text: 'go', turnId: 'a1', agentId: 'agent-1' } as never)
-  expect(await waits()).toBe(false)
-
-  await $.turn.start({ text: 'go', turnId: 't1' })
-  await end('a1', 'agent-1')
-  expect(await waits()).toBe(true)
-  await end('t1')
-  expect(await waits()).toBe(false)
 })
 
 test('agents are counted again 2 seconds after a turn ends', async ($, on) => {
@@ -1273,16 +1066,16 @@ test('a survey, or no figures yet, hands the row to the engine', async ($, on) =
 
   // No measure yet.
   const empty = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await empty.find({ type: 'Button' })).toBeFalsy()
+  expect(await empty.find({ type: 'Text', text: '◔' })).toBeFalsy()
   await empty.unmount()
 
   await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
   const survey = await $.ui.mount({ ...BAND, props: { ...BAND.props, hasSurvey: true }, surface: 'terminal' })
-  expect(await survey.find({ type: 'Button' })).toBeFalsy()
+  expect(await survey.find({ type: 'Text', text: '◔' })).toBeFalsy()
   await survey.unmount()
 
   const shown = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await shown.find({ type: 'Button' })).toBeTruthy()
+  expect(await shown.find({ type: 'Text', text: '◔' })).toBeTruthy()
   await shown.unmount()
 })
 
@@ -1292,8 +1085,7 @@ test('the VS Code surface draws the row too', async ($, on) => {
   await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
-  expect(await ui.find({ type: 'Button', key: 'menu' })).toBeTruthy()
-  expect((await ui.findAll({ type: 'Svg' })).length).toBe(2)
+  expect((await ui.findAll({ type: 'Svg' })).length).toBe(3)
   await ui.unmount()
 })
 
@@ -1424,4 +1216,255 @@ test('the rows of several mods come to a desktop as one piece; one row, and a te
   expect(await drawn('desktop', two)).toMatchObject({ type: 'Box', props: { flexDirection: 'column', gap: 'sm' }, children: two.map(r => ({ type: 'Box', children: [r.tree] })) })
   expect(await drawn('desktop', two.slice(0, 1))).toMatchObject(stack(two.slice(0, 1)))
   expect(await drawn('terminal', two)).toMatchObject(stack(two))
+})
+
+test('the tooltips are in the language the person writes in', async ($, on) => {
+  const clock = mock.clock(on, { now: Date.parse('2026-12-16T12:00:00Z') })
+  const store = new Map<string, unknown>([['samples', ['почини, пожалуйста, тест']]])
+  const now = await clock.now()
+
+  on('store.get', (_, e) => ({ value: store.get(e.key) }) as never)
+  on('store.set', (_, e) => (store.set(e.key, (e as { value: unknown }).value), { value: {} }) as never)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.usage', () => ({ value: { context: { window: 200000, percent: 42 }, rateLimits: [{ kind: 'five_hour', percentUsed: 30, resetsAt: new Date(now + 3 * 3600_000).toISOString() }] } }) as never)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const tips = async (surface: 'desktop' | 'mobile' = 'desktop') => {
+    const ui = await $.ui.mount({ ...BAND, surface })
+
+    if (surface === 'mobile') {
+      await ui.press({ key: 'explain' })
+    }
+
+    const said = (surface === 'mobile' ? (await ui.findAll({ type: 'Text' })).map(text => text.text) : (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source))).join('\n')
+
+    await ui.unmount()
+
+    return said
+  }
+
+  // Told by what another session kept, before a word is typed here.
+  const russian = await tips()
+
+  for (const said of [WORDS.ru.about, WORDS.ru.done, '5-часовой лимит 31% · сброс', 'Темп: на 9% медленнее', 'Сброс через 3 ч 00 мин', WORDS.ru.leftColors, WORDS.ru.noCache, WORDS.ru.agents(0), WORDS.ru.commands(0)]) {
+    expect([said, russian.includes(said)]).toEqual([said, true])
+  }
+
+  const phone = await tips('mobile')
+
+  expect(phone).toContain(WORDS.ru.howFull)
+  expect(phone).toContain(WORDS.ru.signs)
+  // What the colors mean is said once.
+  expect(phone.split(WORDS.ru.leftColors).length).toBe(2)
+
+  // The first message here outweighs what was kept; a command or a notice says nothing.
+  await $.prompt.submit({ text: 'перейди на русский', origin: { kind: 'task-notification' }, wait: false } as never)
+  expect(store.get('samples')).toEqual(['почини, пожалуйста, тест'])
+  await $.prompt.submit({ text: 'fix the failing test', origin: { kind: 'composer' }, wait: false } as never)
+  expect(await tips()).toContain(WORDS.en.about)
+  expect(store.get('samples')).toEqual(['fix the failing test'])
+})
+
+test('the tooltips are whole in every language', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z')
+  const limit = (percentUsed: number) => ({ percentUsed, resetsAt: new Date(now + 2 * 3600_000).toISOString() })
+
+  for (const words of Object.values(WORDS)) {
+    const name = words.inText.fiveHour
+    const said = [
+      ...[0, 30, 60, 80, 100].map(used => paceTitle(name, limit(used), FIVE_HOURS_MS, now, words)),
+      leftTitle(name, limit(5), now, words),
+      contextFigures(35, null, words).title,
+      contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 }, words).title,
+      contextFigures(35, { tokens: 358900, at: 400000, window: 1000000 }, words).title,
+      cacheTitle({ read: 90_000, write: 5_000, plain: 5_000 }, { read: 150_000, write: 40_000, plain: 10_000 }, words),
+      ageLine(now - 6 * 60_000, now, words),
+      ageLine(null, now, words),
+      formatSpan(50 * 3600_000, words),
+    ]
+
+    for (const part of said) {
+      expect(typeof part).toBe('string')
+      expect(part).not.toMatch(/undefined|null|NaN|\$\{/)
+    }
+
+    const all = said.join('\n')
+
+    for (const figure of [name, '90%', '75%', '459K'.replace('459', '460'), '359K', '400K', '1M', '6', '5K', '2']) {
+      expect([figure, all.includes(figure)]).toEqual([figure, true])
+    }
+
+    expect(all).toContain(words.even)
+    expect(all).toContain(words.lasts)
+  }
+})
+
+test('a host that cannot tell the figures at the start has its row with the first turn', async ($, on) => {
+  const clock = mock.clock(on)
+
+  mock.store(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => {
+    throw new Error('not yet')
+  })
+  on('agent.list', () => ({ value: [] }))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const shown = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const text = (await ui.findAll({ type: 'Text' })).map(each => each.text).join(' ')
+
+    await ui.unmount()
+
+    return text
+  }
+
+  expect(await shown()).toContain('—')
+  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] })
+  expect(await shown()).toContain('42%')
+  void clock
+})
+
+// A session as the engine answers for it, with figures that can be changed.
+const session = (on: Parameters<typeof mock.clock>[0]) => {
+  const state = { usage: { context: { window: 200000, percent: 42 }, rateLimits: [] } as object, agents: [] as object[] }
+
+  mock.store(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.usage', () => ({ value: state.usage }) as never)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('agent.list', () => ({ value: state.agents }) as never)
+  on('agent.spawn', () => ({ model: 'haiku' }) as never)
+  on('classic.PostToolUse', () => ({}))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+
+  return state
+}
+
+const START_TERMINAL = { cwd: '/', surface: 'terminal', isInteractive: true } as const
+
+test('an agent is counted soon after it is started, with no turn ended', async ($, on) => {
+  const clock = mock.clock(on)
+  const state = session(on)
+
+  await $.session.start(START_TERMINAL)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const shown = async () => (await ui.findAll({ type: 'Text' })).map(text => text.text).join(' ')
+
+  expect(await shown()).toContain(formatAgents(0))
+  await $.agent.spawn({ type: 'general-purpose', prompt: 'go', description: 'Refactor' } as never)
+  state.agents = [{ id: 'a1', type: 'x', status: 'running' }]
+  await clock.advance(2000)
+  expect(await shown()).toContain(formatAgents(1))
+  await ui.unmount()
+})
+
+test('a stop ends the count of the command it names, under either name, and no other tool does', async ($, on) => {
+  mock.clock(on)
+  session(on)
+  await $.session.start(START_TERMINAL)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const shown = async () => (await ui.findAll({ type: 'Text' })).map(text => text.text).join(' ')
+  const ran = (tool_name: string, tool_input: object, tool_response: object = {}, more: object = {}) =>
+    $.classic.PostToolUse({ hook_event_name: 'PostToolUse', session_id: 's', transcript_path: '/t', cwd: '/', tool_name, tool_input, tool_response, tool_use_id: 'x', ...more } as never)
+
+  await ran('Bash', { command: 'a.sh' }, { backgroundTaskId: 'c1' })
+  await ran('Bash', { command: 'b.sh' }, { backgroundTaskId: 'c2' })
+  await ran('Bash', { command: 'ls' })
+  expect(await shown()).toContain(formatCommands(2))
+  await ran('TaskOutput', { task_id: 'c1' })
+  await ran('TaskStop', {})
+  await ran('TaskStop', { task_id: 'c1' }, {}, { agent_id: 'sub' })
+  expect(await shown()).toContain(formatCommands(2))
+  await ran('TaskStop', { shell_id: 'c1' })
+  expect(await shown()).toContain(formatCommands(1))
+  await ran('TaskStop', { task_id: 'c2' })
+  expect(await shown()).toContain(formatCommands(0))
+  await ui.unmount()
+})
+
+test('a measure that says nothing of the context keeps the auto-compact point', async ($, on) => {
+  mock.clock(on)
+
+  const state = session(on)
+  const context = (totalTokens: number) => ({ window: 200000, percent: 42, breakdown: { totalTokens, rawMaxTokens: 100000 } })
+
+  state.usage = { context: context(50000), rateLimits: [] }
+  await $.session.start(START_TERMINAL)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const shown = async () => (await ui.findAll({ type: 'Text' })).map(text => text.text).join('')
+
+  expect(await shown()).toContain('50%')
+  state.usage = { context: context(60000), rateLimits: [] }
+  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['rateLimits'] } as never)
+  expect(await shown()).toContain('50%')
+  await $.session.measure({ context: { window: 200000, percent: 42 }, rateLimits: [], changed: ['context'] } as never)
+  expect(await shown()).toContain('60%')
+  await ui.unmount()
+})
+
+test('the figures at their limits', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z')
+  const limit = (percentUsed: number, hours: number) => ({ percentUsed, resetsAt: new Date(now + hours * 3600_000).toISOString() })
+  const pace = (delta: number) => paceColor({ expected: 50, delta })
+
+  expect([0, 0.4, 1, 9, 10, 11, -5].map(pace)).toEqual(['success', 'success', 'warning', 'warning', 'error', 'error', 'success'])
+  expect([0, 0.3, 0.34, 0.66, 0.67, 1].map(leftLevel)).toEqual(['success', 'success', 'warning', 'warning', 'error', 'error'])
+  expect([999, 1000, 9999].map(formatTokens)).toEqual(['999', '1K', '10K'])
+  expect([0, 24, 25].map(hours => formatSpan(hours * 3600_000))).toEqual(['0m', '1d', '1d 1h'])
+  expect(paceTitle('limit', limit(100, 1), FIVE_HOURS_MS, now)).toContain('Used up; it frees at the reset in 1h 00m.')
+  // At the very start, with nothing used, no rate to go by.
+  expect(paceTitle('limit', limit(0, 5), FIVE_HOURS_MS, now)).toContain('it lasts until the reset')
+  expect(paceTitle('limit', limit(0, 2), FIVE_HOURS_MS, now)).toContain('it lasts until the reset')
+  expect(paceTitle('limit', null, FIVE_HOURS_MS, now)).toBe(undefined)
+  expect(leftTitle('limit', null, now)).toBe(undefined)
+  expect(leftTitle('limit', { percentUsed: 5, resetsAt: null } as never, now)).toBe(undefined)
+  // A breakdown of no window or no point is none.
+  expect(contextFigures(30, { tokens: 5, at: 0, window: 10 }, WORDS.en)).toEqual({ percent: 30, title: 'Context 30%' })
+  expect(contextFigures(30, { tokens: 5, at: 5, window: 0 }, WORDS.en)).toEqual({ percent: 30, title: 'Context 30%' })
+})
+
+test('a count at work is blue, at rest grey; so is the mark of the turn', async ($, on) => {
+  mock.clock(on)
+
+  const state = session(on)
+
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start(START_TERMINAL)
+
+  const color = async (text: string, isWorking = false) => {
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking }, surface: 'terminal' })
+    const found = (await ui.findAll({ type: 'Text' })).filter(each => each.text.includes(text)).at(-1)
+
+    await ui.unmount()
+
+    return found?.props.color
+  }
+
+  expect(await color(formatAgents(0))).not.toBe('suggestion')
+  expect(await color(ACTIVITY_GLYPH.done)).toBe('success')
+  state.agents = [{ id: 'a1', type: 'x', status: 'running' }]
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+  expect(await color(formatAgents(1))).toBe('suggestion')
+  expect(await color(ACTIVITY_GLYPH.working, true)).toBe('suggestion')
+})
+
+test('the language is told by the person\'s messages of the transcript, not by Claude\'s', async ($, on) => {
+  mock.clock(on)
+  session(on)
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'почини тест', toolUses: [] }, { role: 'assistant', text: 'I will fix the test right away', toolUses: [] }, { role: 'assistant', text: 'All of the tests pass now', toolUses: [] }] }) as never)
+  await $.session.start(START_TERMINAL)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect((await ui.find({ type: 'Svg' }))?.props.alt).toBe(WORDS.ru.about)
+  await ui.unmount()
 })

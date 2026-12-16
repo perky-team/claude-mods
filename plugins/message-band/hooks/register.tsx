@@ -1,0 +1,241 @@
+import { atom, read, update } from 'claude-code'
+import type { Register } from 'claude-code'
+
+import { isQueued, pressCompact, restCompact } from './compact'
+import { askText, dayOf, oneLine, whenOf } from './logic'
+import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, trayGlyph } from './icons'
+import { closeAny, closePanel, readPanel, togglePanel } from './panel'
+import { buttonLabel, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
+import { forget, noteAsk, readRecent, recall } from './recent'
+import { carryDrafts, draftLabel, draftOf, loadDrafts, pressStash, readDrafts, readNotice, restore, stashSent, wipe } from './stash'
+import { isTyped } from './samples'
+import { WORDS, readLanguage } from './words'
+
+// Today's date: its change alone redraws the row between messages.
+const day = atom({ plugin: 'message-band', key: 'day' } as const, '')
+
+// Whether the main loop's turn runs, from its own start and end: read at the
+// press, not from a drawing that may be older than the turn's end.
+const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
+
+// The app empties the box itself once a message is sent: a draft put back
+// sooner would go with it.
+const RESTORE_AFTER_MS = 400
+
+// By then the process is on the new session's id.
+const AFTER_CLEAR_MS = 1000
+
+const DAY_CHECK_MS = 10 * 60 * 1000
+
+export const register: Register = (on, options) => {
+  let checking: { cancel: () => void } | undefined
+
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+
+    // The drafts and the menu do not wait on a transcript that cannot be told of.
+    await recall($).catch(() => undefined)
+    await loadDrafts($)
+    // The row starts closed and /compact at rest: a timer or a command of an
+    // earlier load is not this one's.
+    await closeAny($)
+    await update($, inTurn, () => false)
+    await restCompact($)
+    await startQuick($, options?.quickMessages)
+    checking?.cancel()
+    checking = $.clock.every(DAY_CHECK_MS, async () => {
+      const today = dayOf(await $.clock.now())
+
+      if ((await read($, day)) !== today) {
+        await update($, day, () => today)
+      }
+    })
+
+    return result
+  })
+
+  // A /clear begins another conversation in the same process, and no
+  // session.start tells of it: the last message goes, the drafts stay.
+  on('session.end', async ($, e, next) => {
+    if (e.reason !== 'clear') {
+      return next(e)
+    }
+
+    const held = await readDrafts($)
+    const result = await next(e)
+
+    await forget($)
+    $.clock.after(AFTER_CLEAR_MS, () => carryDrafts($, held, e.sessionId))
+
+    return result
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    const { origin } = e
+    const isByHand = isTyped(e)
+    const isMessage = isByHand || (origin.kind === 'plugin' && origin.asUser === true && !e.command && !e.isMeta)
+    const aside = isMessage ? draftOf(e.text) : null
+
+    if (aside !== null) {
+      const attachments = e.attachments ?? []
+
+      // A backslash alone brings the last draft back.
+      if (aside === '' && attachments.length === 0) {
+        $.clock.after(RESTORE_AFTER_MS, async () => {
+          await wipe($, e.text)
+          await restore($)
+        })
+
+        return { drop: (await readDrafts($)).length > 0 ? '📁' : '📁 0' }
+      }
+
+      const drop = await stashSent($, aside, attachments)
+
+      $.clock.after(RESTORE_AFTER_MS, () => wipe($, e.text))
+
+      return { drop }
+    }
+
+    const text = isMessage ? askText(e.text, (e.attachments?.length ?? 0) > 0) : ''
+    const takeBack = text ? await noteAsk($, text) : undefined
+
+    // What the person typed says their language.
+    if (isByHand) {
+      await heardQuick($, e.text)
+    }
+
+    const result = await next(e)
+
+    // Another mod or a settings hook kept it from Claude.
+    if (result.drop !== undefined) {
+      await takeBack?.()
+    }
+
+    return result
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      await update($, inTurn, () => true)
+    }
+
+    return next(e)
+  })
+
+  // A request of the main loop carries what was handed to the turn before it.
+  on('turn.step', async function* ($, e, next) {
+    const asked = e.agentId === undefined ? quickCarried() : null
+    const result = yield* next(e)
+
+    quickAnswered(asked, result.answer)
+
+    return result
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e)
+
+    if (e.agentId === undefined) {
+      await update($, inTurn, () => false)
+      await flushQuick($, e.isAborted)
+    }
+
+    return result
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const { asks } = await readRecent($)
+    // Read for the redraw alone.
+    await read($, day)
+    const last = asks.at(-1)
+
+    const drafts = await readDrafts($)
+    // An option set empty leaves no menu.
+    const items = await readQuick($)
+
+    if (e.props.hasSurvey || (last === undefined && drafts.length === 0 && items.length === 0)) {
+      return next(e)
+    }
+
+    const table = $.ui.resolve(e)
+    const { Box, Button, Text } = table
+    // A button stands bare in the row, and on a ground of its own while what it
+    // opens is open: a bare one draws no other mark.
+    const bare = (isLit: boolean) => (isLit ? {} : { plain: true as const })
+    const language = await readLanguage($)
+    let mark = <Text dimColor>{MARK_GLYPH}</Text>
+
+    if (e.surface !== 'terminal' && 'Svg' in table) {
+      const { Svg } = table
+      const { about } = WORDS[language]
+      const sign = markSvg(about)
+
+      mark = <Svg source={sign.source} alt={about} isInteractive width={sign.width} height={sign.height} />
+    }
+
+    const now = await $.clock.now()
+    const opened = await readPanel($)
+    const isOpen = opened === 'message'
+    const notice = await readNotice($)
+    const before = isOpen ? asks.slice(0, -1) : []
+    const isPicking = opened === 'drafts'
+    const isMenu = items.length > 0 && opened === 'menu'
+    const isWaiting = await isQueued($)
+
+    return (
+      <Box flexDirection="column">
+        <Box key="last" flexDirection="row" alignItems={isOpen ? 'flex-start' : 'center'} gap={1}>
+          <Box flexDirection="column" flexShrink={0}>
+            {/* As many empty lines as messages stand above the last: the buttons stay beside it. */}
+            {before.map((_, i) => (
+              <Text key={`beside-${i}`}>{'\u00A0'}</Text>
+            ))}
+            <Box flexDirection="row" alignItems="center" gap={1}>
+              {mark}
+              {items.length === 0 ? null : (
+                <Button key="menu" label={menuGlyph(isWaiting)} {...bare(isMenu || isWaiting)} onPress={() => togglePanel($, 'menu')} />
+              )}
+              <Button key="stash" label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
+              {last === undefined ? null : <Button key="toggle" label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
+            </Box>
+          </Box>
+          <Box flexDirection="column" flexShrink={1}>
+            {before.map((ask, i) => (
+              <Text key={`before-${i}`} dimColor wrap="truncate-end">{`${whenOf(ask.at, now, language)} · ${oneLine(ask.text)}`}</Text>
+            ))}
+            {notice ? (
+              <Text color="success" wrap="truncate-end">{`✓ ${notice}`}</Text>
+            ) : last === undefined ? null : (
+              <Text wrap={isOpen ? 'wrap' : 'truncate-end'}>
+                <Text dimColor>{`${whenOf(last.at, now, language)} · `}</Text>
+                {isOpen ? last.text : oneLine(last.text)}
+              </Text>
+            )}
+          </Box>
+        </Box>
+        {isMenu ? (
+          <Box key="menu-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="sm" marginTop="sm" paddingLeft={3}>
+            {items.map((item, i) => (
+              <Button
+                key={item.text === '/compact' ? 'compact' : `quick-${i}`}
+                label={buttonLabel(item)}
+                onPress={async () => {
+                  await closePanel($, 'menu')
+                  // /compact has its own hourglass and its own way round a refusal.
+                  await (item.text === '/compact' ? pressCompact($, await read($, inTurn)) : sendQuick($, i))
+                }}
+              />
+            ))}
+          </Box>
+        ) : null}
+        {isPicking
+          ? drafts.map(draft => (
+              <Box key={`draft-${draft.id}`} flexDirection="row" marginTop="sm" paddingLeft={3}>
+                <Button key={`restore-${draft.id}`} label={draftLabel(draft, e.props.bodyColumns)} onPress={() => restore($, draft.id)} />
+              </Box>
+            ))
+          : null}
+      </Box>
+    )
+  })
+}

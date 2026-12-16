@@ -3,10 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import {
   ACTIVITY_GLYPH,
-  ACTIVITY_TITLE,
-  MENU_GLYPH,
-  MENU_TIP,
-  EXPLAIN_FOOT,
+  MARK_GLYPH,
   CACHE_GLYPH,
   NO_CACHE,
   addCache,
@@ -15,13 +12,6 @@ import {
   cacheShare,
   cacheTitle,
   EXPLAIN_GLYPH,
-  LEFT_COLORS,
-  TIP_GROUND,
-  TIP_INK,
-  COMPACT_QUEUED,
-  COMPACT_QUEUED_GLYPH,
-  COMPACT_RUNNING,
-  notCompacted,
   FIVE_HOURS_MS,
   WEEK_MS,
   activityOf,
@@ -52,10 +42,12 @@ import {
   contextFigures,
   windowPace,
 } from './format'
-import { buttonLabel, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
-import { BLUE, HEX_LEVEL, activitySvg, barsSvg } from './svg'
+import { BLUE, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
+import { languageOf } from './language'
+import { isTyped, loadSamples, readSamples, remember } from './samples'
+import { WORDS } from './words'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 // Moved every 30 seconds so the time left is redrawn in a quiet chat too.
@@ -70,73 +62,8 @@ const cache = atom({ plugin: 'usage-band', key: 'cache' } as const, { last: null
 // engine has not yet reported ended.
 const commands = atom({ plugin: 'usage-band', key: 'commands' } as const, [])
 
-// The button left of the context bar opens a menu: /compact and the quick
-// messages. A press opens it and a second one picks, so a stray click runs nothing.
-const menu = atom({ plugin: 'usage-band', key: 'menu' } as const, false)
-// From the press on /compact until the compaction is done or refused.
-const queued = atom({ plugin: 'usage-band', key: 'compactQueued' } as const, false)
-// Whether the main loop's turn runs, from its own start and end: read at the
-// press, not from a drawing that may be older than the turn's end.
-const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
-// A compaction whose command never settles does not hold the button for good.
-const QUEUED_MS = 5 * 60 * 1000
-// Each compaction carries a number of its own, so a timer left from an
-// earlier one changes nothing of a later one.
-let compaction = 0
 // Whether the mobile app shows the lines that say what each part means.
 const explaining = atom({ plugin: 'usage-band', key: 'explaining' } as const, false)
-
-const reasonOf = (error: unknown): string =>
-  (error instanceof Error ? error.message : String(error)).replace(/^usage-band:\s*/, '')
-
-// /compact as the person would type it: the engine queues it while a turn
-// runs and runs it once the session is idle, in a desktop's session too, where
-// `$.session.compact` is not available. Where the command is refused, the
-// direct call; where both are, the first refusal's reason.
-async function runCompact($: EngineInterface, token: number): Promise<void> {
-  try {
-    await $.command.run({ command: 'compact' })
-  } catch (refused) {
-    try {
-      const result = await $.session.compact()
-
-      if (result.skip !== undefined) {
-        $.ui.toast(notCompacted(result.skip))
-      }
-    } catch {
-      $.ui.toast(notCompacted(reasonOf(refused)))
-    }
-  } finally {
-    if (token === compaction) {
-      await update($, queued, () => false)
-    }
-  }
-}
-
-async function pressCompact($: EngineInterface): Promise<void> {
-  // Already asked for: it runs once the turn ends, or runs now.
-  if (await read($, queued)) {
-    $.ui.toast((await read($, inTurn)) ? COMPACT_QUEUED : COMPACT_RUNNING)
-
-    return
-  }
-
-  const token = ++compaction
-
-  await update($, queued, () => true)
-  $.clock.after(QUEUED_MS, async () => {
-    if (token === compaction) {
-      await update($, queued, () => false)
-    }
-  })
-
-  if (await read($, inTurn)) {
-    $.ui.toast(COMPACT_QUEUED)
-  }
-
-  // Not awaited: a queued command resolves only once it has run.
-  void runCompact($, token)
-}
 
 async function dropCommand($: EngineInterface, id: string): Promise<void> {
   await update($, commands, ids => ids.filter(held => held !== id))
@@ -238,7 +165,7 @@ async function recountContext($: EngineInterface): Promise<void> {
   )
 }
 
-export const register: Register = (on, options) => {
+export const register: Register = on => {
   // The timer: a session that starts again must not add a second.
   let ticking: { cancel: () => void } | undefined
 
@@ -247,16 +174,12 @@ export const register: Register = (on, options) => {
     // The limits a starting session holds are of an unknown age: of its last
     // response before a resume, say. They count as read at no known time, so
     // any reading in the store is taken over them and none is written.
-    const figures = { ...toSnapshot(await $.session.usage(), await $.clock.now()), limitsAt: null, compaction: (await readCompaction($)) ?? null }
+    // A host that cannot tell them yet does not keep the row from starting.
+    const usage = await $.session.usage().catch(() => ({ context: {}, rateLimits: [] }))
+    const figures = { ...toSnapshot(usage, await $.clock.now()), limitsAt: null, compaction: (await readCompaction($)) ?? null }
     await update($, snapshot, () => figures)
     await adopt($)
-    // The menu starts closed and /compact at rest: a timer or a command of an
-    // earlier load is not this one's.
-    compaction += 1
-    await update($, menu, () => false)
-    await update($, queued, () => false)
-    await update($, inTurn, () => false)
-
+    await loadSamples($)
     ticking?.cancel()
     ticking = $.clock.every(30 * 1000, async () => {
       await countAgents($)
@@ -265,7 +188,6 @@ export const register: Register = (on, options) => {
       await update($, tick, n => (n + 1) % 2880)
     })
     await countAgents($)
-    await startQuick($, options?.quickMessages)
 
     return result
   })
@@ -324,33 +246,12 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) {
-      await update($, inTurn, () => true)
-    }
-
-    return next(e)
-  })
-
-  // A request of the main loop carries what was handed to the turn before it.
-  on('turn.step', async function* ($, e, next) {
-    const asked = e.agentId === undefined ? quickCarried() : null
-    const result = yield* next(e)
-
-    quickAnswered(asked, result.answer)
-
-    return result
-  })
-
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
     await countAgents($)
     $.clock.after(2000, () => countAgents($))
 
     if (e.agentId === undefined) {
-      await update($, inTurn, () => false)
-      await flushQuick($, e.isAborted)
-
       const usage = result.usage ?? e.usage
 
       if (usage !== undefined) {
@@ -398,9 +299,9 @@ export const register: Register = (on, options) => {
       await dropCommand($, id)
     }
 
-    // What the person typed, here or over Remote Control, says their language.
-    if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.command) {
-      await heardQuick($, e.text)
+    // What the person typed says their language.
+    if (isTyped(e)) {
+      await remember($, e.text)
     }
 
     return next(e)
@@ -409,7 +310,7 @@ export const register: Register = (on, options) => {
   // The desktop sets the rows of several mods far apart, with a line between,
   // when the band comes to it as a bare stack of them. Within a Box of one more
   // prop the stack is one piece to it, and the space between is this Box's: the
-  // same step as between the bars and the menu. Each row is drawn by itself, as
+  // desktop's own step. Each row is drawn by itself, as
   // the engine's own stack of several has no space.
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const { rows } = e.props
@@ -443,6 +344,7 @@ export const register: Register = (on, options) => {
 
     const table = $.ui.resolve(e)
     const { Box, Button, Text } = table
+    const words = WORDS[languageOf(await readSamples($))]
     const now = await $.clock.now()
     const fiveHour = live(figures.fiveHour, now)
     const sevenDay = live(figures.sevenDay, now)
@@ -458,29 +360,29 @@ export const register: Register = (on, options) => {
       {
         text: formatPercent(share),
         icon: 'cache',
-        title: cacheTitle(cached.last, cached.session),
+        title: cacheTitle(cached.last, cached.session, words),
         ...(share !== null ? { color: HEX_LEVEL[cacheColor(share)], ink: cacheColor(share) } : {}),
       },
-      { text: String(working), icon: 'agents', title: `Agents at work: ${working}`, ...(working > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
-      { text: String(running), icon: 'commands', title: `Background commands: ${running}`, ...(running > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
+      { text: String(working), icon: 'agents', title: words.agents(working), ...(working > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
+      { text: String(running), icon: 'commands', title: words.commands(running), ...(running > 0 ? { color: BLUE, ink: 'suggestion' } : {}) },
     ]
     // Limits not read for five minutes, or of an unknown age, are drawn
     // faded, their age in the title.
     const stale = isFaded(figures, now)
     const said = (name: string, limit: typeof fiveHour) =>
-      `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · resets ${formatReset(limit.resetsAt)}` : ''}${stale ? formatAge(figures.limitsAt, now) : ''}`
+      `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · ${words.resets(formatReset(limit.resetsAt))}` : ''}${stale ? formatAge(figures.limitsAt, now, words) : ''}`
     const aged = (title: string | undefined) =>
-      title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now)}`
+      title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now, words)}`
     const meters: Meter[] = [
-      { ...contextFigures(figures.contextPercent, figures.compaction), left: '', leftShare: null, pace: null },
+      { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null },
       {
         percent: fiveHour?.percentUsed ?? null,
         left: formatLeftHours(fiveHour, now),
         leftShare: leftShare(fiveHour, FIVE_HOURS_MS, now),
         pace: windowPace(fiveHour, FIVE_HOURS_MS, now),
-        title: said('5-hour limit', fiveHour),
-        paceTitle: aged(paceTitle('5-hour limit', fiveHour, FIVE_HOURS_MS, now)),
-        leftTitle: aged(leftTitle('5-hour limit', fiveHour, now)),
+        title: said(words.fiveHour, fiveHour),
+        paceTitle: aged(paceTitle(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, now, words)),
+        leftTitle: aged(leftTitle(words.inText.fiveHour, fiveHour, now, words)),
         stale,
       },
       {
@@ -488,9 +390,9 @@ export const register: Register = (on, options) => {
         left: formatLeftDays(sevenDay, now),
         leftShare: leftShare(sevenDay, WEEK_MS, now),
         pace: windowPace(sevenDay, WEEK_MS, now),
-        title: said('Weekly limit', sevenDay),
-        paceTitle: aged(paceTitle('weekly limit', sevenDay, WEEK_MS, now)),
-        leftTitle: aged(leftTitle('weekly limit', sevenDay, now)),
+        title: said(words.sevenDay, sevenDay),
+        paceTitle: aged(paceTitle(words.inText.sevenDay, sevenDay, WEEK_MS, now, words)),
+        leftTitle: aged(leftTitle(words.inText.sevenDay, sevenDay, now, words)),
         stale,
       },
     ]
@@ -498,70 +400,28 @@ export const register: Register = (on, options) => {
     // Where the surface draws Svg, the band is one picture of rounded bars.
     // Its colors are fixed, not the theme's. The terminal's table has no Svg:
     // it keeps the line of glyphs below.
-    // Always left of the context bar: a bubble, and an hourglass while a
-    // compaction waits. The glyph is the label, which every
-    // surface draws (a desktop draws a Button's label alone, without color).
-    const isOpenMenu = await read($, menu)
-    const isQueued = await read($, queued)
-    // Under the pointer a card says what it opens, while closed, laid over the row beside
-    // the button so nothing moves: a band's card cannot rise above its row.
-    const items = await readQuick($)
-    // An option set empty leaves no menu, and no button for one.
-    const menuButton = items.length === 0 ? null : (
-      <Box key="menu-tip">
-        <Button
-          key="menu"
-          label={isQueued ? COMPACT_QUEUED_GLYPH : MENU_GLYPH}
-          plain
-          {...(isOpenMenu || isQueued ? { variant: 'primary' as const } : {})}
-          onPress={() => update($, menu, open => !open)}
-        />
-        {isOpenMenu ? null : (
-          <Box position="absolute" left={4} top={0} display="none" hover={{ display: 'flex' }} backgroundColor={TIP_GROUND} paddingX={1}>
-            <Text color={TIP_INK}>{MENU_TIP}</Text>
-          </Box>
-        )}
-      </Box>
-    )
-    // Under the row, a button for each, set apart from the bars by the desktop's
-    // own step of space (none in the terminal): a pick runs and closes the menu.
-    const menuRow = isOpenMenu && items.length > 0 ? (
-      <Box key="menu-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="sm" marginTop="sm" paddingLeft={3}>
-        {items.map((item, i) => (
-          <Button
-            key={item.text === '/compact' ? 'compact' : `quick-${i}`}
-            label={buttonLabel(item)}
-            onPress={async () => {
-              await update($, menu, () => false)
-              // /compact has its own hourglass and its own way round a refusal.
-              await (item.text === '/compact' ? pressCompact($) : sendQuick($, i))
-            }}
-          />
-        ))}
-      </Box>
-    ) : null
-
     // A phone is narrow and has no pointer: each meter gets a row and a name,
     // and a button opens what the tooltips say elsewhere.
     if (e.surface === 'mobile' && 'Svg' in table) {
       const { Svg } = table
-      const state = activitySvg(activity, ACTIVITY_TITLE[activity])
+      const state = activitySvg(activity, words[activity])
+      const sign = markSvg(words.about)
       const NAMES = ['ctx', '5h', '7d']
       const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
       const isOpen = await read($, explaining)
       const lines = [
-        `ctx · ${meters[0]!.title}: how full this conversation is; ${MENU_GLYPH} opens the quick messages and commands.`,
-        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(LEFT_COLORS)).map(t => `   ${t}`)]),
+        `ctx · ${meters[0]!.title}: ${words.howFull}`,
+        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(words.leftColors)).map(t => `   ${t}`)]),
         ...notes[0]!.title!.split('\n'),
-        LEFT_COLORS,
-        EXPLAIN_FOOT,
+        words.leftColors,
+        words.signs,
       ]
 
       return (
         <Box flexDirection="column">
           <Box flexDirection="row" alignItems="center" gap={1}>
-            <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} width={state.width} height={state.height} />
-            {menuButton}
+            <Svg source={sign.source} alt={words.about} width={sign.width} height={sign.height} />
+            <Svg source={state.source} alt={words[activity]} width={state.width} height={state.height} />
             <Svg source={rows[0]!.source} alt={[meters[0]!.title, ...notes.map(n => n.title)].join(', ')} width={rows[0]!.width} height={rows[0]!.height} />
             <Button
               key="explain"
@@ -571,7 +431,6 @@ export const register: Register = (on, options) => {
               onPress={() => update($, explaining, open => !open)}
             />
           </Box>
-          {menuRow}
           {rows.slice(1).map((row, i) => (
             <Box key={`limit-${i}`} paddingLeft={4}>
               <Svg source={row.source} alt={meters[i + 1]!.title ?? ''} width={row.width} height={row.height} />
@@ -593,12 +452,13 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
       const picture = barsSvg(meters, notes)
-      const state = activitySvg(activity, ACTIVITY_TITLE[activity])
+      const state = activitySvg(activity, words[activity])
+      const sign = markSvg(words.about)
       return (
         <Box flexDirection="column">
           <Box flexDirection="row" alignItems="center" gap={1}>
-            <Svg source={state.source} alt={ACTIVITY_TITLE[activity]} isInteractive width={state.width} height={state.height} />
-            {menuButton}
+            <Svg source={sign.source} alt={words.about} isInteractive width={sign.width} height={sign.height} />
+            <Svg source={state.source} alt={words[activity]} isInteractive width={state.width} height={state.height} />
             <Svg
               source={picture.source}
               alt={[...meters.flatMap(m => [m.title, m.paceTitle, m.leftTitle]), ...notes.map(n => n.title)].filter(Boolean).join(', ')}
@@ -607,7 +467,6 @@ export const register: Register = (on, options) => {
               height={picture.height}
             />
           </Box>
-          {menuRow}
         </Box>
       )
     }
@@ -651,10 +510,10 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column">
         <Box flexDirection="row" gap={1}>
+          <Text dimColor>{MARK_GLYPH}</Text>
           <Text color={activity === 'working' ? 'suggestion' : 'success'} bold>
             {ACTIVITY_GLYPH[activity]}
           </Text>
-          {menuButton}
           <Text wrap="truncate-end">
             {meter(meters[0]!)}
             {dot}
@@ -675,7 +534,6 @@ export const register: Register = (on, options) => {
             ])}
           </Text>
         </Box>
-        {menuRow}
       </Box>
     )
   })

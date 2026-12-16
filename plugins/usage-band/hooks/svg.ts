@@ -331,6 +331,16 @@ export const barsSvg = (
   }
 }
 
+// A gauge at the row's start: which mod the row is of, and in its tooltip what
+// the row shows.
+export const markSvg = (about: string): { source: string; width: number; height: number } => ({
+  source: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="22" viewBox="0 0 16 22">${STYLE}<g><title>${escape(about)}</title><rect width="16" height="22" fill="#000" fill-opacity="0"/>${twinned(
+    `<path d="M3.2 15.8a6.6 6.6 0 1 1 9.6 0M8 11.2l2.8-3" fill="none" stroke="${GREY}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
+  )}</g></svg>`,
+  width: 16,
+  height: 22,
+})
+
 // The mark at the start of the row: a turning arc while the session works,
 // a check once nothing runs. The arc turns by SMIL, which a desktop's
 // interactive picture plays.

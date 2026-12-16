@@ -1,33 +1,43 @@
 import type { Ask } from '../types'
+import type { Language } from './language'
 
 // How many messages are kept: the last, and the ones shown above it when open.
 export const KEPT = 3
 export const ASK_LIMIT = 2000
-export const ANSWER_LIMIT = 700
 
 const PICTURE = '🖼'
 
-const cut = (text: string, limit: number): string => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text)
+// A cut between the two halves of a sign (an emoji is two) drops the first too.
+export const cut = (text: string, limit: number): string =>
+  text.length > limit ? `${text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : text
 
-export const oneLine = (text: string): string => cut(text.replace(/\s+/g, ' ').trim(), 300)
+// Terminal colors and other control signs, pasted along with an output: a row
+// that holds one is not drawn at all. Half an emoji goes too.
+export const plain = (text: string): string =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g, '')
+    .replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\p{Cs}/gu, '')
+
+export const oneLine = (text: string, limit = 300): string => cut(plain(text).replace(/\s+/g, ' ').trim(), limit)
 
 // The person's words out of a stored or a submitted message; empty for what
 // is no message of theirs (a command, an event of the app's). The app's own
 // wrappers have a dash or an underscore in their tag, so code in a message stays.
 export const askText = (raw: string, hasPicture = false): string => {
   const pasted = [...raw.matchAll(/<pasted_content\b[^>]*>([\s\S]*?)<\/pasted_content\b[^>]*>/g)].map(found => found[1]!.trim()).join('\n')
-  const plain = raw
+  const bare = plain(raw)
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<([a-z]+(?:[-_][a-z]+)+)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/g, '')
     .trim()
   // A quote the answer is to is not the person's words, unless it is all there is.
-  const own = plain
+  const own = bare
     .split('\n')
     .filter(line => !line.trimStart().startsWith('>'))
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-  const text = own || plain || pasted
+  const text = own || bare || plain(pasted)
 
   if (/^\/[a-z][\w:-]*(\s|$)/i.test(text) || text.startsWith('[Request interrupted')) {
     return ''
@@ -60,13 +70,17 @@ const partsOf = (content: unknown): { text: string; hasPicture: boolean } => {
   }
 }
 
-export type Found = { ask: Ask } | { answer: string } | null
+// What the model reads when a quick message reaches it inside a running turn.
+// The engine hands it over as the mod's note, so the note says whose words it
+// has; NOTED finds them in the transcript again.
+export const noteOf = (text: string): string =>
+  `The person pressed the quick-message button while you work. Their message: «${text}». Answer it now, before your next tool call: a short message of your own in the chat, in the language of their message. What you write in your thinking they do not see, so an answer there is no answer. Then go on with the work you were doing.`
+const NOTED = /^The person pressed the quick-message button while you work\. Their message: «([\s\S]*?)»\. Answer it now/
 
-// What one line of the transcript holds: a message of the person's, words of
-// Claude's, or neither.
-export const readLine = (line: string): Found => {
-  // Most lines are neither, and some are megabytes long: told without parsing.
-  if (!/"origin":|"type":"assistant"/.test(line)) {
+// The person's message one line of the transcript holds; null for any other line.
+export const readLine = (line: string): Ask | null => {
+  // Most lines are none, and some are megabytes long: told without parsing.
+  if (!/"origin":|"type":"plugin_note"/.test(line)) {
     return null
   }
 
@@ -82,10 +96,14 @@ export const readLine = (line: string): Found => {
     return null
   }
 
-  if (row.type === 'assistant') {
-    const answer = partsOf(asRecord(row.message).content).text.trim()
+  // A quick message handed to a running turn is kept as the mod's note.
+  const noted = asRecord(row.attachment)
 
-    return answer ? { answer: cut(answer, ANSWER_LIMIT) } : null
+  if (noted.type === 'plugin_note' && noted.plugin === 'message-band') {
+    const text = NOTED.exec(String(noted.content))?.[1]
+    const at = Date.parse(String(row.timestamp))
+
+    return text && !Number.isNaN(at) ? { text, at } : null
   }
 
   // A message typed while Claude works is kept as an attachment.
@@ -100,7 +118,7 @@ export const readLine = (line: string): Found => {
   const own = askText(text, hasPicture)
   const at = Date.parse(String(row.timestamp))
 
-  return own && !Number.isNaN(at) ? { ask: { text: own, at } } : null
+  return own && !Number.isNaN(at) ? { text: own, at } : null
 }
 
 export const byteLength = (text: string): number => new TextEncoder().encode(text).length
@@ -112,9 +130,8 @@ const FAR = 32 * STEP
 
 // The last messages, read from the file's end: a transcript can be hundreds of
 // megabytes long. `readPart` reads `length` bytes from `offset`.
-export const readBack = async (size: number, readPart: (offset: number, length: number) => Promise<string>): Promise<{ asks: Ask[]; answer: string }> => {
+export const readBack = async (size: number, readPart: (offset: number, length: number) => Promise<string>): Promise<Ask[]> => {
   const asks: Ask[] = []
-  let answer = ''
   let end = size
   let step = STEP
 
@@ -139,10 +156,9 @@ export const readBack = async (size: number, readPart: (offset: number, length: 
     for (const line of whole.split('\n').reverse()) {
       const found = asks.length < KEPT ? readLine(line) : null
 
-      if (found && 'ask' in found) {
-        asks.unshift(found.ask)
-      } else if (found && 'answer' in found && asks.length === 0 && answer === '') {
-        answer = found.answer
+      // The same words twice in a row stand once, as in `withAsk`.
+      if (found && asks[0]?.text !== found.text) {
+        asks.unshift(found)
       }
     }
 
@@ -150,10 +166,12 @@ export const readBack = async (size: number, readPart: (offset: number, length: 
     step = STEP
   }
 
-  return { asks, answer }
+  return asks
 }
 
-export const withAsk = (asks: readonly Ask[], ask: Ask): Ask[] => [...asks, ask].slice(-KEPT)
+// The same words as the last message stand once: a menu's message may be heard
+// of twice, as a note in a running turn and as a message after it.
+export const withAsk = (asks: readonly Ask[], ask: Ask): Ask[] => [...(asks.at(-1)?.text === ask.text ? asks.slice(0, -1) : asks), ask].slice(-KEPT)
 
 const two = (n: number): string => String(n).padStart(2, '0')
 
@@ -163,12 +181,9 @@ export const dayOf = (at: number): string => {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
-// The month is named in the language of the messages where their letters tell
-// it, else in the computer's.
-const localeOf = (text: string): string | undefined => (/[іїєґ]/i.test(text) ? 'uk' : /[а-яё]/i.test(text) ? 'ru' : undefined)
-
-// A clock time, not an age: an age would change the row every minute.
-export const whenOf = (at: number, now: number, words: string): string => {
+// A clock time, not an age: an age would change the row every minute. The month
+// is named in the person's language, or the computer's where the mod has none.
+export const whenOf = (at: number, now: number, language: Language): string => {
   const date = new Date(at)
   const time = `${two(date.getHours())}:${two(date.getMinutes())}`
 
@@ -177,7 +192,7 @@ export const whenOf = (at: number, now: number, words: string): string => {
   }
 
   const isThisYear = date.getFullYear() === new Date(now).getFullYear()
-  const day = new Intl.DateTimeFormat(localeOf(words), { day: 'numeric', month: 'short', ...(isThisYear ? {} : { year: 'numeric' }) }).format(date)
+  const day = new Intl.DateTimeFormat(language === 'en' ? undefined : language, { day: 'numeric', month: 'short', ...(isThisYear ? {} : { year: 'numeric' }) }).format(date)
 
   return `${day.replace(/\.$/, '')}, ${time}`
 }

@@ -1,10 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import { MARK, THEME, barRuns, rowSvg, rowsOf } from './draw'
+import { MARK_GLYPH, MARK, THEME, barRuns, markSvg, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
-import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, labelOf, notices, readSettings, sampleOf } from './logic'
-import { LINGER_MS, acknowledge, clearStale, finish, follow, look, remember, resumed, syncAgents } from './watch'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, labelOf, notices, readSettings } from './logic'
+import { LINGER_MS, acknowledge, clearStale, finish, follow, look, resumed, syncAgents } from './watch'
+import { isTyped, loadSamples, readSamples, remember } from './samples'
+import { wordsFor } from './words'
 
 // The same values `watch.ts` writes: an atom is named where it is read.
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
@@ -27,6 +29,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
 
+    await loadSamples($)
     ticking?.cancel()
     ticking = $.clock.every(settings.intervalMs, () => look($, settings))
     redrawing?.cancel()
@@ -115,10 +118,9 @@ export const register: Register = (on, options) => {
 
   // The engine's own word that a background task ended.
   on('prompt.submit', async ($, e, next) => {
-    // What the person typed, here or through Remote Control, says which
-    // language they read; a slash command says nothing of it.
-    if ((e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.command) {
-      await remember($, sampleOf(e.text))
+    // What the person typed says their language.
+    if (isTyped(e)) {
+      await remember($, e.text)
     }
 
     if (e.origin.kind === 'task-notification') {
@@ -168,7 +170,8 @@ export const register: Register = (on, options) => {
 
     const table = $.ui.resolve(e)
     const { Box, Text } = table
-    const rows = rowsOf(running, recent, await $.clock.now())
+    const said = wordsFor(settings.language, await readSamples($))
+    const rows = rowsOf(running, recent, await $.clock.now(), said)
     // The words after the mark and the bar: the name, the time, what it does,
     // and why it looks wrong.
     const words = (row: Row) => [
@@ -182,6 +185,7 @@ export const register: Register = (on, options) => {
     // the command and the end of its output; the terminal, glyphs.
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
+      const sign = markSvg(said.about)
 
       return (
         <Box flexDirection="column">
@@ -190,6 +194,7 @@ export const register: Register = (on, options) => {
 
             return (
               <Box key={row.id} flexDirection="row" alignItems="center" gap={1}>
+                <Svg source={sign.source} alt={said.about} isInteractive width={sign.width} height={sign.height} />
                 <Svg source={picture.source} alt={`${row.name}: ${row.time}`} isInteractive width={picture.width} height={picture.height} />
                 <Text wrap="truncate-end">{words(row)}</Text>
               </Box>
@@ -227,6 +232,7 @@ export const register: Register = (on, options) => {
       <Box flexDirection="column">
         {rows.map(row => (
           <Text key={row.id} wrap="truncate-end">
+            <Text dimColor>{`${MARK_GLYPH} `}</Text>
             <Text color={THEME[row.tone]} bold>{`${MARK[row.tone]} `}</Text>
             {bar(row)}
             {words(row)}

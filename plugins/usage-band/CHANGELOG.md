@@ -2,6 +2,21 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.0.0 - 2026-12-16
+
+### Removed
+
+- The menu of quick messages and the `/compact` button: they are in the new mod message-band, and the option `quickMessages` with them. A set of your own has to be entered there again.
+
+### Added
+
+- The tooltips are in the language you write in: English, Russian or Ukrainian.
+- A gauge at the start of the row, whose tooltip says what the row shows.
+
+### Fixed
+
+- The row starts even where the session cannot tell its usage yet.
+
 ## 1.15.0 - 2026-12-15
 
 - A new quick message in the standard set: 🚀 Release, which sends "Make the release" in your language.

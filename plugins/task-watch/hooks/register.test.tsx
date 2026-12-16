@@ -5,17 +5,13 @@ import type { On } from 'claude-code'
 import {
   describe,
   formatSpan,
-  isOwnWords,
   looksLikeService,
   needsWatcher,
-  sampleOf,
   systemPrompt,
   isStalled,
   isTimer,
   mayAlert,
-  notified,
   notices,
-  isSample,
   outputAt,
   replyTokens,
   outputPathIn,
@@ -27,8 +23,13 @@ import {
   progressOf,
   wakeText,
   withRun,
+  labelOf,
+  plain,
+  tail,
 } from './logic'
-import { barRuns, endedRowOf, explain, rowOf } from './draw'
+import { ownWords } from './language'
+import { WORDS, wordsFor } from './words'
+import { barRuns, endedRowOf, explain, rowOf, rowSvg } from './draw'
 import type { Facts } from './logic'
 
 const BAND = {
@@ -50,7 +51,7 @@ const BAND = {
 // output file. `bash` runs one call the way the engine does.
 type Tested = Engine
 
-const backgroundBash = (on: On, idOf: (command: string) => string, words: Record<string, string> = {}) => {
+const backgroundBash = (on: On, idOf: (command: string) => string, words: Record<string, string> = {}, saidOf: () => object[] | undefined = () => undefined) => {
   const results: { tool_use_id: string; text: string; isError: boolean; result: null }[] = []
   const answers = new Map<string, Record<string, unknown>>()
 
@@ -70,7 +71,7 @@ const backgroundBash = (on: On, idOf: (command: string) => string, words: Record
   on('classic.PostToolUse', () => ({}))
   on('session.messages', (_, e) =>
     e.agentId !== undefined
-      ? { value: [{ role: 'assistant', text: words[e.agentId] ?? '', toolUses: [] }] as never }
+      ? { value: (saidOf() ?? [{ role: 'assistant', text: words[e.agentId] ?? '', toolUses: [] }]) as never }
       : { value: [{ role: 'user', text: '', toolUses: [], toolResults: results }] as never },
   )
 
@@ -136,14 +137,14 @@ test('what the engine says of a background command is read', async () => {
     '/tmp/x/b1.output',
   )
   expect(outputPathIn('nothing here')).toBe(null)
-  expect(notified('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>')).toEqual({
+  expect(notices('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>')[0]).toEqual({
     id: 'b1',
     status: 'completed',
     exitCode: null,
   })
-  expect(notified('<task-id> a9 </task-id>')).toEqual({ id: 'a9', status: 'finished', exitCode: null })
+  expect(notices('<task-id> a9 </task-id>')[0]).toEqual({ id: 'a9', status: 'finished', exitCode: null })
   // The exit code where the notice gives one.
-  expect(notified('<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "x" failed (exit code 1)</summary>')).toEqual({
+  expect(notices('<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "x" failed (exit code 1)</summary>')[0]).toEqual({
     id: 'b2',
     status: 'failed',
     exitCode: 1,
@@ -152,7 +153,7 @@ test('what the engine says of a background command is read', async () => {
   expect(outcomeOf('completed', 2)).toEqual({ ok: false, stopped: false, detail: 'exit 2' })
   expect(outcomeOf('failed', null)).toEqual({ ok: false, stopped: false, detail: 'failed' })
   expect(outcomeOf('stopped', null)).toEqual({ ok: false, stopped: true, detail: '' })
-  expect(notified('hello')).toBe(null)
+  expect(notices('hello')).toEqual([])
 })
 
 test('earlier runs of a command give its usual time', async () => {
@@ -183,8 +184,6 @@ test('earlier runs of a command give its usual time', async () => {
 })
 
 test('the watcher is told which language to write in', async () => {
-  expect(sampleOf('  ничего   не\nпроисходит ')).toBe('ничего не происходит')
-  expect(sampleOf('x'.repeat(500)).length).toBe(40)
   // A language named in the options wins; `auto` follows the person's message.
   expect(systemPrompt('German', ['ничего не происходит'])).toContain('"language": first, always German.')
   expect(systemPrompt('German', ['ничего не происходит'])).not.toContain('ничего')
@@ -292,7 +291,7 @@ test('the facts, the stall rule and the wake-up text', async () => {
     ].join('\n'),
   )
   expect(wakeText(facts({ usualMs: null }), 'same error 5 times').split('\n')[1]).toBe('same error 5 times · running 14m')
-  expect(isOwnWords(wakeText(facts(), 'silent 11m'))).toBe(false)
+  expect(ownWords(wakeText(facts(), 'silent 11m'))).toBe('')
 
   // Against the usual time: the share, and the time left or over.
   expect(progressOf(11 * MINUTE, 27 * MINUTE)).toEqual({ percent: 41, over: false, text: '11m / ~27m · ⏳\uFE0E16m' })
@@ -368,19 +367,19 @@ test('a background command is followed from its start to its end', async ($, on)
 
   await $.prompt.submit({ text: 'собери приложение', origin: { kind: 'composer' }, wait: false })
   await bash($, { command: 'npm run build', description: 'Build the app', run_in_background: true })
-  expect(await shown()).toBe('▸ Build the app · 0s')
+  expect(await shown()).toBe('◎ ▸ Build the app · 0s')
 
   // Twenty seconds on, the first look: the watcher's words take the name's place.
   reply = '{"statuses": {"b1": "Starting the build"}, "verdict": "ok", "reason": ""}'
   await clock.advance(20 * 1000)
-  expect(await shown()).toBe('▸ Build the app · 20s · Starting the build')
+  expect(await shown()).toBe('◎ ▸ Build the app · 20s · Starting the build')
   expect(asked.length).toBe(1)
 
   // Five minutes from the start: the next line, under the clock's time.
   reply = '{"statuses": {"b1": "Compiling, 60% done"}, "verdict": "ok", "reason": ""}'
   outputChangedAt = START + 4 * MINUTE
   await clock.advance(5 * MINUTE - 20 * 1000)
-  expect(await shown()).toBe('▸ Build the app · 5m · Compiling, 60% done')
+  expect(await shown()).toBe('◎ ▸ Build the app · 5m · Compiling, 60% done')
   expect(asked.length).toBe(2)
   expect(asked[0]!.model).toBe('haiku')
   expect(asked[0]!.prompt.includes('Command: Build the app')).toBe(true)
@@ -392,7 +391,7 @@ test('a background command is followed from its start to its end', async ($, on)
   reply = '{"statuses": {"b1": "Upload keeps failing"}, "verdict": "suspect", "reason": "same error five times"}'
   outputChangedAt = START + 9 * MINUTE
   await clock.advance(5 * MINUTE)
-  expect(await shown()).toBe('⚠ Build the app · 10m · Upload keeps failing — same error five times')
+  expect(await shown()).toBe('◎ ⚠ Build the app · 10m · Upload keeps failing — same error five times')
   expect(woken.length).toBe(1)
   expect(woken[0]!.startsWith('⚠ task-watch · b1 · Build the app\nsame error five times · running 10m')).toBe(true)
 
@@ -406,7 +405,7 @@ test('a background command is followed from its start to its end', async ($, on)
     origin: { kind: 'task-notification' },
     wait: false,
   })
-  expect(await shown()).toBe('✓ Build the app · 15m')
+  expect(await shown()).toBe('◎ ✓ Build the app · 15m')
   await clock.advance(2 * MINUTE)
   expect(await shown()).toBe(undefined)
 
@@ -417,14 +416,14 @@ test('a background command is followed from its start to its end', async ($, on)
   outputChangedAt = await clock.now()
   await clock.advance(5 * MINUTE)
   outputChangedAt = await clock.now()
-  expect(await shown()).toBe('▸ ███33%░░░░ Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
+  expect(await shown()).toBe('◎ ▸ ███33%░░░░ Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
 
-  // In a desktop the mark and the bar are a picture whose tooltip shows the
+  // In a desktop the mod's eye comes first; the mark and the bar are a picture whose tooltip shows the
   // command and the end of its output.
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const picture = String((await desktop.find({ type: 'Svg' }))?.props.source)
+  const picture = String((await desktop.findAll({ type: 'Svg' }))[1]?.props.source)
   // The tooltip says what the figures mean, then the command and its output.
-  expect(picture.includes('<title>Running for 5m; earlier runs took ~15m (33% of it), about 10m left\nNow: Compiling\n$ npm run build\nwebpack: 60% building</title>')).toBe(true)
+  expect(picture.includes('<title>Идёт 5m; раньше занимало ~15m (прошло 33%), осталось около 10m\nСейчас: Compiling\n$ npm run build\nwebpack: 60% building</title>')).toBe(true)
   expect(picture.includes('>33%</text>')).toBe(true)
   expect((await desktop.find({ type: 'Text', text: /Build the app/ }))?.text).toBe('Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
   await desktop.unmount()
@@ -435,7 +434,7 @@ test('a background command is followed from its start to its end', async ($, on)
     origin: { kind: 'task-notification' },
     wait: false,
   })
-  expect(await shown()).toBe('✗ Build the app · 5m · exit 2')
+  expect(await shown()).toBe('◎ ✗ Build the app · 5m · exit 2')
 })
 
 test('output that stopped changing wakes the main model whatever the watcher says', async ($, on) => {
@@ -475,7 +474,7 @@ test('output that stopped changing wakes the main model whatever the watcher say
   expect(woken[0]!.includes('silent 10m · running 10m')).toBe(true)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /./ }))?.text).toBe('⚠ deploy.sh · 10m · Waiting for the server — ⏸ 10m')
+  expect((await ui.find({ type: 'Text', text: /./ }))?.text).toBe('◎ ⚠ deploy.sh · 10m · Waiting for the server — ⏸ 10m')
   await ui.unmount()
 })
 
@@ -541,7 +540,7 @@ test('a dev server that sits quiet for an hour is not raised, and costs one look
   expect(state.woken.length).toBe(0)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /Vite/ }))?.text).toBe('◆ Vite dev server · 1h 20m · Dev server ready on 5199')
+  expect((await ui.find({ type: 'Text', text: /Vite/ }))?.text).toBe('◎ ◆ Vite dev server · 1h 20m · Dev server ready on 5199')
   await ui.unmount()
 
   // Its output moves: the watcher reads it again.
@@ -577,7 +576,7 @@ test('a task raised once is not raised again until it changes, and the model can
   expect(JSON.stringify(ack).includes('will not raise \\"Deploy\\" again')).toBe(true)
 
   const calm = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await calm.find({ type: 'Text', text: /Deploy|Uploading/ }))?.text?.startsWith('▸')).toBe(true)
+  expect((await calm.find({ type: 'Text', text: /Deploy|Uploading/ }))?.text?.startsWith('◎ ▸')).toBe(true)
   await calm.unmount()
 
   await clock.advance(30 * MINUTE)
@@ -590,20 +589,6 @@ test('a task raised once is not raised again until it changes, and the model can
   await clock.advance(5 * MINUTE)
   expect(state.woken.length).toBe(2)
   expect(state.woken[1]!.includes('the registry answers 503 · running')).toBe(true)
-})
-
-test('the language sample leaves out what is not the person\'s own words', async () => {
-  expect(
-    sampleOf('<!-- reply 1 -->\n> Status every 5 minutes on long work\n\nэто поправишь? `npm run build` https://example.com/x'),
-  ).toBe('это поправишь?')
-  expect(sampleOf('```\nTraceback (most recent call last)\n```\nпочему падает?')).toBe('почему падает?')
-  expect(isOwnWords('task-watch: the background command "x" may need attention.')).toBe(false)
-  expect(isOwnWords('This session is being continued from a previous conversation that ran out of context.')).toBe(false)
-  expect(isOwnWords('Base directory for this skill: /x')).toBe(false)
-  // What the app wraps around a message goes, the message stays.
-  expect(sampleOf('<task-notification>\n<task-id>b1</task-id>\n</task-notification>')).toBe('')
-  expect(sampleOf('<artifact-view-context>\nThe user is viewing a page\n</artifact-view-context>\nпочему пусто?')).toBe('почему пусто?')
-  expect(isOwnWords('почему?')).toBe(true)
 })
 
 test('the row names work by the watcher\'s title, in the person\'s language', async ($, on) => {
@@ -628,12 +613,12 @@ test('the row names work by the watcher\'s title, in the person\'s language', as
   }
 
   // Until the first look: the name the session gave.
-  expect(await shown()).toBe('◆ Start the Vite dev server · 0s')
+  expect(await shown()).toBe('◎ ◆ Start the Vite dev server · 0s')
   await clock.advance(20 * 1000)
-  expect(await shown()).toBe('◆ Сервер Vite · 20s · Сервер Vite запущен на 5199')
+  expect(await shown()).toBe('◎ ◆ Сервер Vite · 20s · Сервер Vite запущен на 5199')
   // A quiet service after that: the watcher's title and its last line.
   await clock.advance(30 * MINUTE)
-  expect(await shown()).toBe('◆ Сервер Vite · 30m · Сервер Vite запущен на 5199')
+  expect(await shown()).toBe('◎ ◆ Сервер Vite · 30m · Сервер Vite запущен на 5199')
 })
 
 test('an agent that ended with background work of its own is not followed again', async ($, on) => {
@@ -664,7 +649,7 @@ test('an agent that ended with background work of its own is not followed again'
   }
 
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm1', reason: 'answer' })
-  expect(await shown()).toMatch(/^▸ UX: event screen hub/)
+  expect(await shown()).toMatch(/^◎ ▸ UX: event screen hub/)
 
   // It hands its report back while a monitor of its own still runs: the engine
   // says completed, and lists it as waiting from then on.
@@ -675,7 +660,7 @@ test('an agent that ended with background work of its own is not followed again'
     origin: { kind: 'task-notification' },
     wait: false,
   })
-  expect(await shown()).toMatch(/^✓ UX: event screen hub · 30m/)
+  expect(await shown()).toMatch(/^◎ ✓ UX: event screen hub · 30m/)
 
   // The main loop's next turns keep it ended, and its row goes after a minute.
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm2', reason: 'answer' })
@@ -687,7 +672,7 @@ test('an agent that ended with background work of its own is not followed again'
   status = 'running'
   await $.turn.start({ text: 'go on', turnId: 'x1', agentId: 'a1' } as never)
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm4', reason: 'answer' })
-  expect(await shown()).toMatch(/^▸ UX: event screen hub · 0s/)
+  expect(await shown()).toMatch(/^◎ ▸ UX: event screen hub · 0s/)
 })
 
 test('acknowledge takes the id under a guessed name, and says what it follows', async ($, on) => {
@@ -715,17 +700,19 @@ const many = (on: On, ids: Record<string, string>) => {
     files: {} as Record<string, { at: number; text: string }>,
     reply: '{"statuses": {}, "verdict": "ok", "reason": ""}',
     failModel: false,
-    calls: [] as { maxTokens?: number; timeoutMs?: number; system: string }[],
+    whileAsked: undefined as (() => Promise<void>) | undefined,
+    calls: [] as { prompt: string; maxTokens?: number; timeoutMs?: number; system: string }[],
     stats: [] as string[],
     woken: [] as string[],
-    agents: [] as { id: string; type: string; description: string; status: string; kind: string; parentId?: string; spawnedBy?: string }[],
+    agents: [] as { id: string; type: string; description: string; status: string; kind: string; tokenCount?: number; parentId?: string; spawnedBy?: string }[],
     words: {} as Record<string, string>,
+    said: undefined as object[] | undefined,
   }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__task-watch__${e.name}` } }))
   on('agent.list', () => ({ value: state.agents as never }))
-  const bash = backgroundBash(on, command => ids[command] ?? 'bx', state.words)
+  const bash = backgroundBash(on, command => ids[command] ?? 'bx', state.words, () => state.said)
   on('classic.PostToolUseFailure', () => ({}))
   on('fs.stat', (_, e) => {
     state.stats.push(e.path)
@@ -737,9 +724,14 @@ const many = (on: On, ids: Record<string, string>) => {
 
     return { value: { kind: 'file', size: file.text.length, mtimeMs: file.at, isLink: false } }
   })
-  on('fs.read', (_, e) => ({ value: state.files[String((e as { path?: unknown }).path)]?.text ?? '' }))
-  on('model.complete', (_, e) => {
-    state.calls.push({ maxTokens: e.maxTokens, timeoutMs: e.timeoutMs, system: String(e.system) })
+  on('fs.read', (_, e) => {
+    const { path, offset = 0, length } = e as { path: string; offset?: number; length?: number }
+
+    return { value: (state.files[path]?.text ?? '').slice(offset, length === undefined ? undefined : offset + length) }
+  })
+  on('model.complete', async (_, e) => {
+    await state.whileAsked?.()
+    state.calls.push({ prompt: String(e.prompt), maxTokens: e.maxTokens, timeoutMs: e.timeoutMs, system: String(e.system) })
 
     return state.failModel
       ? { value: { isAnswered: false, reason: 'api-error', status: 529 } as never }
@@ -762,7 +754,7 @@ const many = (on: On, ids: Record<string, string>) => {
 const rowsShown = async ($: Engine, props: Record<string, unknown> = {}) => {
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, ...props }, surface: 'terminal' })
   // A row is the Text that starts with its mark and goes on with the time.
-  const rows = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => /^[▸⚠◆✓✗■] /.test(t) && t.includes(' · '))
+  const rows = (await ui.findAll({ type: 'Text' })).map(t => t.text).filter(t => /^◎ [▸⚠◆✓✗■] /.test(t) && t.includes(' · '))
 
   await ui.unmount()
 
@@ -802,8 +794,15 @@ test('a silent task does not hide what the watcher finds wrong in another', asyn
 
   const rows = await rowsShown($)
 
-  expect(rows.find(r => r.includes('Deploy'))).toMatch(/^⚠ .* — ⏸ 15m$/)
+  expect(rows.find(r => r.includes('Deploy'))).toMatch(/^◎ ⚠ .* — ⏸ 15m$/)
   expect(rows.find(r => r.includes('Tests'))).toMatch(/— two suites fail$/)
+
+  // Each row starts with the mod's eye, darker under a light color scheme.
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const eyes = (await desktop.findAll({ type: 'Svg' })).map(svg => String(svg.props.source).includes('<title>task-watch: ') && svg.props.isInteractive === true)
+  expect(eyes).toEqual([true, false, true, false])
+  expect(String((await desktop.find({ type: 'Svg' }))?.props.source)).toContain('prefers-color-scheme: light){.eye{stroke:#6b7280}')
+  await desktop.unmount()
 })
 
 test('a suspect verdict that names no work warns of none when several run', async ($, on) => {
@@ -822,7 +821,7 @@ test('a suspect verdict that names no work warns of none when several run', asyn
   await clock.advance(21 * 1000)
 
   expect(state.woken).toHaveLength(0)
-  expect((await rowsShown($)).every(r => r.startsWith('▸'))).toBe(true)
+  expect((await rowsShown($)).every(r => r.startsWith('◎ ▸'))).toBe(true)
   // The watcher may write more for more work, and is not waited for long.
   expect(state.calls[0]!.maxTokens).toBe(replyTokens(2))
   expect(state.calls[0]!.timeoutMs).toBe(60 * 1000)
@@ -840,21 +839,21 @@ test('a suspect verdict with no reason shows the mark, and a failed look keeps i
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await bash($, { command: 'make', description: 'Build', run_in_background: true })
   await clock.advance(21 * 1000)
-  expect(await rowsShown($)).toEqual(['⚠ Build · 21s · Building'])
+  expect(await rowsShown($)).toEqual(['◎ ⚠ Build · 21s · Building'])
   expect(state.woken[0]).toContain('the watcher found it suspicious')
 
   // The watcher fails to answer: what it said stands.
   state.failModel = true
   state.files['/tmp/x/k1.output']!.at = START + 4 * MINUTE
   await clock.advance(5 * MINUTE)
-  expect((await rowsShown($))[0]).toMatch(/^⚠ Build/)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ⚠ Build/)
 
   // It answers again, all well: the warning goes.
   state.failModel = false
   state.reply = '{"statuses": {"k1": "Linking"}, "verdict": "ok", "reason": ""}'
   state.files['/tmp/x/k1.output']!.at = START + 9 * MINUTE
   await clock.advance(5 * MINUTE)
-  expect((await rowsShown($))[0]).toMatch(/^▸ Build .* · Linking$/)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ▸ Build .* · Linking$/)
 })
 
 test('with wake off a warning is shown and nothing is submitted', { options: { wake: false } }, async ($, on) => {
@@ -886,7 +885,7 @@ test('commands are found by PostToolUse: output from the transcript, stops that 
   await bash($, { command: 'job.sh', description: 'Job', run_in_background: true })
   // A subagent's own command is its business.
   await bash($, { command: 'sub.sh', description: 'Sub', run_in_background: true }, 'agent-1')
-  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['▸ Upload', '▸ Job'])
+  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['◎ ▸ Upload', '◎ ▸ Job'])
 
   // The output file is read from the call's result in the transcript.
   await clock.advance(21 * 1000)
@@ -900,8 +899,8 @@ test('commands are found by PostToolUse: output from the transcript, stops that 
 
   const rows = await rowsShown($)
 
-  expect(rows.find(r => r.includes('Upload'))).toMatch(/^■ /)
-  expect(rows.find(r => r.includes('Job'))).toMatch(/^▸ /)
+  expect(rows.find(r => r.includes('Upload'))).toMatch(/^◎ ■ /)
+  expect(rows.find(r => r.includes('Job'))).toMatch(/^◎ ▸ /)
 })
 
 test('agents: an end before any look stays ended, nested and other mods\' agents are left out, failures are marked', async ($, on) => {
@@ -926,11 +925,11 @@ test('agents: an end before any look stays ended, nested and other mods\' agents
     { id: 'k1', type: 'general-purpose', description: 'Killed', status: 'running', kind: 'local_agent' },
   ]
   await ended($)
-  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['▸ Fails', '▸ Killed'])
+  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['◎ ▸ Fails', '◎ ▸ Killed'])
 
   state.agents = state.agents.map(a => (a.id === 'f1' ? { ...a, status: 'failed' } : a.id === 'k1' ? { ...a, status: 'killed' } : a))
   await ended($)
-  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['✗ Fails', '■ Killed'])
+  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['◎ ✗ Fails', '◎ ■ Killed'])
 })
 
 test("an agent's new words lift the main model's word that it is fine", async ($, on) => {
@@ -961,7 +960,7 @@ test("an agent's new words lift the main model's word that it is fine", async ($
 test('the language sample: a slash command or a short word is no sample; the store is the fallback', async ($, on) => {
   const clock = mock.clock(on)
   await clock.set(START)
-  mock.store(on, { sample: 'проверь сборку пожалуйста' })
+  mock.store(on, { samples: ['проверь сборку пожалуйста'] })
 
   const { state, bash } = many(on, { 'make': 'l1' })
 
@@ -976,8 +975,8 @@ test('the language sample: a slash command or a short word is no sample; the sto
   await $.prompt.submit({ text: 'yes', origin: { kind: 'composer' }, wait: false })
   await $.prompt.submit({ text: '/compact', origin: { kind: 'composer' }, command: { name: 'compact', args: '', text: '/compact' }, wait: false } as never)
   await clock.advance(5 * MINUTE)
-  // The earlier version's one message stays among the samples, the new one last.
-  expect(state.calls.at(-1)!.system).toContain('«проверь сборку пожалуйста», «собери релиз и прогони тесты»')
+  // This session's own message takes the place of another session's.
+  expect(state.calls.at(-1)!.system).toContain('like this: «собери релиз и прогони тесты».')
   expect(state.calls.at(-1)!.system).not.toContain('yes')
 
   // Five are kept, the oldest go.
@@ -989,12 +988,6 @@ test('the language sample: a slash command or a short word is no sample; the sto
   expect(state.calls.at(-1)!.system).toContain('like this: «сообщение номер один», ')
   expect(state.calls.at(-1)!.system).toContain(', «сообщение номер пять».')
 
-  expect(isSample('/compact now please')).toBe(false)
-  expect(isSample('yes')).toBe(false)
-  expect(isSample('почему падает')).toBe(true)
-  expect(isSample('<b never closed, and English words')).toBe(false)
-  // A few signs of a dense script say what a word says elsewhere.
-  expect(isSample('测试失败了')).toBe(true)
 })
 
 test('a command of several lines with no description is named on one', async ($, on) => {
@@ -1024,7 +1017,7 @@ test('acknowledge: service work turns ◆, and no id is answered with what is fo
 
   expect(String((none as { result: unknown }).result)).toBe('Give the id of the work, as the wake-up named it: { "id": "…" }. It follows: "v1" (Runner).')
   await $.tool.call({ tool: 'mcp__task-watch__acknowledge', id: 'v1', service: true } as never)
-  expect((await rowsShown($))[0]).toMatch(/^◆ Runner/)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ◆ Runner/)
   // A survey above the prompt has the place: no rows.
   expect(await rowsShown($, { hasSurvey: true })).toEqual([])
 })
@@ -1033,7 +1026,7 @@ test('notices: the exit code is the summary\'s last, and joined notices each end
   const one = (id: string, summary: string, status = 'completed') =>
     `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n</task-notification>`
 
-  expect(notified(one('b1', 'Background command "Check exit code 2 handling" completed (exit code 0)'))).toEqual({ id: 'b1', status: 'completed', exitCode: 0 })
+  expect(notices(one('b1', 'Background command "Check exit code 2 handling" completed (exit code 0)'))[0]).toEqual({ id: 'b1', status: 'completed', exitCode: 0 })
   expect(notices(one('b1', 'Background command "a" failed (exit code 1)') + '\n' + one('b2', 'Background command "b" completed (exit code 0)'))).toEqual([
     { id: 'b1', status: 'completed', exitCode: 1 },
     { id: 'b2', status: 'completed', exitCode: 0 },
@@ -1101,4 +1094,407 @@ test("an agent's tool calls and growing token count reach the watcher, words or 
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 'm2', reason: 'answer' })
   await clock.advance(3 * MINUTE)
   expect(asked.at(-1)).toContain('Last activity (its token count grew): 3m 0s ago')
+})
+
+test('the tooltip of the mark is in the language set, or that of the messages', () => {
+  expect(wordsFor('auto', [])).toBe(WORDS.en)
+  expect(wordsFor('auto', ['почини тест'])).toBe(WORDS.ru)
+  expect(wordsFor('auto', ['полагодь її'])).toBe(WORDS.uk)
+  // The one set wins over the messages, by its name or its code.
+  for (const [option, language] of [['English', 'en'], ['German', 'en'], ['Russian', 'ru'], ['русский', 'ru'], ['ru', 'ru'], ['Ukrainian', 'uk'], ['українська', 'uk'], ['uk', 'uk'], ['Rundi', 'en']] as const) {
+    expect([option, wordsFor(option, ['почини тест'])]).toEqual([option, WORDS[language]])
+  }
+})
+
+test('the tooltip of the mark is in the language kept from before, with no look taken yet', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on, { samples: ['почини, пожалуйста, этот тест'] })
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: 'a' }
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect(String((await ui.find({ type: 'Svg' }))?.props.alt)).toContain('фоновые команды')
+  await ui.unmount()
+})
+
+// Programs that end, though their command line holds a word of those that do
+// not: a server is not warned of when silent, and has no usual time.
+test('a command that ends is no service for a word in its path or its options', () => {
+  for (const command of ['claude plugin test task-watch', 'cd ~/task-watch && npm test', 'node serve.test.js', 'gh run watch 123', 'gh pr checks 5 --watch', 'npm install vite', 'npx vite build', 'storybook build', 'kubectl rollout status deploy/x --watch=true', 'docker compose -f a.yml up -d']) {
+    expect([command, looksLikeService(command)]).toEqual([command, false])
+  }
+
+  for (const command of ['npm i && npm run dev', 'npm run test:watch', 'watch -n1 ls', 'cd a && watch ls', 'npx serve dist', 'npx serve', 'vitest --watch', 'cargo watch -x run', 'docker compose -f a.yml up', 'npx vite', 'php artisan serve']) {
+    expect([command, looksLikeService(command)]).toEqual([command, true])
+  }
+})
+
+test('an output reads as a terminal shows it', () => {
+  expect(plain('\x1b[1;31merror\x1b[0m: no \x1b]8;;https://x\x07link\x1b]8;;\x07\x00\x07')).toBe('error: no link')
+  expect(plain('a\r\nb\r\n')).toBe('a\nb\n')
+  expect(plain('start\n10%\r55%\r100%\ndone')).toBe('start\n100%\ndone')
+  expect(plain('10%\r55%\r')).toBe('55%')
+  expect(plain('tab\there 🚀')).toBe('tab\there 🚀')
+  expect(plain('🚀'.slice(0, 1))).toBe('')
+  expect(tail('🚀🚀', 3)).toBe('…🚀')
+  expect(labelOf(`${'x'.repeat(59)}🚀`)).toBe('x'.repeat(59))
+})
+
+test('the colors of an output, a command and a status do not take the row away', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const command = "printf '\x1b[31mred\x1b[0m'"
+  const { state, bash } = many(on, { [command]: 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: '\x1b[32mok\x1b[0m one\n10%\r70%' }
+  state.reply = '{"statuses": {"c1": "Now \\u001b[31mred"}, "verdict": "suspect", "reason": "odd \\u0007 bell", "subject": "c1", "titles": {"c1": "A \\u001b[1mtitle"}}'
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command, run_in_background: true })
+  expect(await rowsShown($)).toHaveLength(1)
+  await clock.advance(21 * 1000)
+  expect(await rowsShown($)).toEqual(['◎ ⚠ A title · 21s · Now red — odd bell'])
+  expect(state.calls[0]!.prompt).toContain('End of its output:\nok one\n70%')
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const picture = String((await ui.findAll({ type: 'Svg' }))[1]?.props.source)
+
+  expect(picture).toContain("$ printf 'red'\nok one\n70%</title>")
+  await ui.unmount()
+})
+
+test('of a long output the end is read, whatever its size', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: `${'line of a log\n'.repeat(200_000)}step 9 of 10` }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+  expect(state.calls[0]!.prompt).toMatch(/line of a log\nstep 9 of 10$/)
+  expect(state.calls[0]!.prompt.length).toBeLessThan(3000)
+})
+
+test('work that ended while the watcher was asked wakes no one', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: 'a' }
+  state.reply = '{"statuses": {"c1": "A"}, "verdict": "suspect", "reason": "odd", "subject": "c1"}'
+  state.whileAsked = async () => {
+    await $.prompt.submit({ text: '<task-notification>\n<task-id>c1</task-id>\n<status>completed</status>\n</task-notification>', origin: { kind: 'task-notification' }, wait: false } as never)
+  }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+  expect(state.calls).toHaveLength(1)
+  expect(state.woken).toEqual([])
+  expect((await rowsShown($))[0]).toMatch(/^◎ ✓ a\.sh/)
+})
+
+test('a service the watcher warned of keeps the warning while its output stands still', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'npx vite': 'v1' })
+
+  state.files['/tmp/x/v1.output'] = { at: START, text: 'EADDRINUSE' }
+  state.reply = '{"statuses": {"v1": "Down"}, "verdict": "suspect", "reason": "port in use", "subject": "v1"}'
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'npx vite', run_in_background: true })
+  await clock.advance(21 * 1000)
+  expect((await rowsShown($))[0]).toContain('port in use')
+  await clock.advance(5 * MINUTE)
+  // Not asked about it again, and it is as wrong as it was.
+  expect(state.calls).toHaveLength(1)
+  expect((await rowsShown($))[0]).toContain('port in use')
+  // It moved, and the watcher finds it well.
+  state.files['/tmp/x/v1.output'] = { at: START + 6 * MINUTE, text: 'ready' }
+  state.reply = '{"statuses": {"v1": "Up"}, "verdict": "ok", "reason": ""}'
+  await clock.advance(5 * MINUTE)
+  expect((await rowsShown($))[0]).not.toContain('port in use')
+})
+
+test('the tooltips are whole in every language', () => {
+  for (const words of Object.values(WORDS)) {
+    const work = { ...facts().watched, usualMs: 10 * MINUTE, status: 'S' }
+    const said = [
+      ...explain(work, START + 5 * MINUTE, words),
+      ...explain(work, START + 12 * MINUTE, words),
+      ...explain({ ...work, usualMs: null }, START + MINUTE, words),
+      ...explain({ ...work, service: true, warn: '⚠' }, START + MINUTE, words),
+      ...explain({ ...work, kind: 'agent', warn: '⏸ 11m' }, START + MINUTE, words),
+    ].join('\n')
+
+    expect(said).toContain('5m')
+    expect(said).toContain('50%')
+    expect(said).toContain('2m')
+    expect(said).toContain('11m')
+    expect(said).toContain('S')
+    expect(said).not.toMatch(/undefined|null|\$\{/)
+
+    const end = { id: 'a', name: 'n', ranMs: MINUTE, at: START }
+
+    expect(endedRowOf({ ...end, ok: true, stopped: false, detail: '' }, words).tip).toBe(words.ended('1m'))
+    expect(endedRowOf({ ...end, ok: false, stopped: true, detail: '' }, words).tip).toBe(words.stopped('1m'))
+    expect(endedRowOf({ ...end, ok: false, stopped: false, detail: 'exit 2' }, words).tip).toContain('(exit 2)')
+    expect(endedRowOf({ ...end, ok: false, stopped: false, detail: '' }, words).tip).not.toContain('(')
+  }
+})
+
+test('a stop of a subagent is its own; a shell stopped under its old name ends its row', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { bash } = many(on, { 'a.sh': 'c1' })
+  const stop = (input: object, more: object = {}, name = 'TaskStop') =>
+    $.classic.PostToolUse({ hook_event_name: 'PostToolUse', session_id: 's', transcript_path: '/t', cwd: '/', tool_name: name, tool_input: input, tool_response: {}, tool_use_id: 'x', ...more } as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await stop({ task_id: 'c1' }, { agent_id: 'sub' })
+  await stop({ task_id: 'c1' }, {}, 'TaskOutput')
+  await stop({})
+  expect((await rowsShown($))[0]).toMatch(/^◎ ▸ a\.sh/)
+  await clock.advance(5000)
+  await stop({ shell_id: 'c1' })
+  expect((await rowsShown($))[0]).toMatch(/^◎ ■ a\.sh/)
+  // A minute after the end the row goes, though nothing else happens.
+  await clock.advance(MINUTE - 1000)
+  expect(await rowsShown($)).toHaveLength(1)
+  await clock.advance(1000)
+  expect(await rowsShown($)).toHaveLength(0)
+})
+
+test('a row moves on by itself, between the looks', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const time = async () => (await ui.findAll({ type: 'Text' })).map(t => / · (\d+[smh]) · /.exec(`${t.text} · `)?.[1]).find(Boolean)
+
+  expect(await time()).toBe('21s')
+  await clock.advance(99 * 1000)
+  expect(await time()).toBe('2m')
+  expect(state.calls).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('an agent has its row soon after it is started, with no turn ended', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state } = many(on, {})
+
+  on('agent.spawn', () => ({ model: 'haiku' }) as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.agent.spawn({ type: 'general-purpose', prompt: 'go', description: 'Refactor' } as never)
+  state.agents = [{ id: 'g1', type: 'general-purpose', description: 'Refactor', status: 'running', kind: 'local_agent' }]
+  await clock.advance(2000)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ▸ Refactor/)
+})
+
+test('only a command that ran well goes on the record of its time', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+
+  const store = new Map<string, unknown>()
+
+  on('store.get', (_, e) => ({ value: store.get(e.key) }) as never)
+  on('store.set', (_, e) => (store.set(e.key, (e as { value: unknown }).value), { value: {} }) as never)
+
+  const { state, bash } = many(on, { 'bad.sh': 'c1', 'good.sh': 'c2' })
+  const notice = (id: string, code: number) =>
+    $.prompt.submit({ text: `<task-notification>\n<task-id>${id}</task-id>\n<status>${code ? 'failed' : 'completed'}</status>\n<summary>Background command "x" ended (exit code ${code})</summary>\n</task-notification>`, origin: { kind: 'task-notification' }, wait: false } as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'bad.sh', run_in_background: true })
+  await bash($, { command: 'good.sh', run_in_background: true })
+  state.agents = [{ id: 'g1', type: 'general-purpose', description: 'Refactor', status: 'running', kind: 'local_agent' }]
+  await ended($)
+  await clock.advance(MINUTE)
+  await notice('c1', 1)
+  await notice('c2', 0)
+  state.agents = []
+  await ended($)
+  expect(store.get('durations')).toEqual({ '=good.sh': [MINUTE], 'good.sh': [MINUTE] })
+})
+
+test('the record of times keeps all it has while it is not full', () => {
+  let record = {}
+
+  for (let i = 0; i < 150; i++) {
+    record = withRun(record, `run ${String.fromCharCode(97 + (i % 26), 97 + Math.floor(i / 26))}`, MINUTE)
+  }
+
+  expect(Object.keys(record)).toHaveLength(300)
+})
+
+test('a service the main model named stays one after the next look', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: 'up' }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+  await $.tool.run({ tool: 'mcp__task-watch__acknowledge', id: 'c1', service: true } as never)
+  await clock.advance(30 * MINUTE)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ◆ a\.sh/)
+  expect(state.woken).toEqual([])
+})
+
+test('a look asked for while another is under way runs after it, not beside it', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'a.sh': 'c1', 'b.sh': 'c2' })
+  let now = 0
+  let most = 0
+  let release: (() => void) | undefined
+
+  state.whileAsked = async () => {
+    most = Math.max(most, ++now)
+
+    if (!release) {
+      await new Promise<void>(resolve => (release = resolve))
+    }
+
+    now--
+  }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+  await bash($, { command: 'b.sh', run_in_background: true })
+  await clock.advance(21 * 1000)
+  expect(most).toBe(1)
+  expect(state.calls).toHaveLength(0)
+  release!()
+  await clock.advance(10)
+  expect(state.calls).toHaveLength(2)
+  expect(state.calls[0]!.prompt).not.toContain('Id: c2')
+  expect(state.calls[1]!.prompt).toContain('Id: c2')
+  expect(most).toBe(1)
+})
+
+test("an agent's last words are its own, not the ones it was told", async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state } = many(on, {})
+
+  state.said = [{ role: 'assistant', text: 'Half is done', toolUses: [] }, { role: 'user', text: 'a tool said this', toolUses: [] }, { role: 'assistant', text: '  ', toolUses: [] }]
+  state.agents = [{ id: 'g1', type: 'general-purpose', description: 'Refactor', status: 'running', kind: 'local_agent' }]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await ended($)
+  await clock.advance(5 * MINUTE)
+  expect(state.calls[0]!.prompt).toMatch(/Its last words:\nHalf is done$/)
+  // It has no command line, and no action is no heading of actions.
+  expect(state.calls[0]!.prompt).not.toContain('Command line')
+  expect(state.calls[0]!.prompt).not.toContain('latest actions')
+})
+
+test('what the watcher is told of a command', () => {
+  expect(describe(facts())).toContain('Command line: npm run build')
+  expect(describe(facts({ usualIsExact: false }))).toContain('3m 0s, of similar commands')
+  expect(describe(facts({ usualIsExact: true }))).not.toContain('similar')
+  expect([1, 2, 20].map(replyTokens)).toEqual([350, 500, 1500])
+})
+
+test('the bar: its percent in the middle, its fill never less than its round end', () => {
+  const picture = (percent: number) => rowSvg({ tone: 'running', time: '', tip: '', text: '', progress: { percent, text: '' } } as never).source
+
+  expect(picture(50)).toContain(' x="70" y="12" text-anchor="middle"')
+  expect(picture(50)).toMatch(/<rect [^>]*x="22" y="2" width="48"/)
+  expect(picture(2)).toMatch(/<rect [^>]*x="22" y="2" width="14"/)
+  // One run for each look of the cells: as many as the row has Texts.
+  expect(barRuns(0)).toHaveLength(3)
+  expect(barRuns(100)).toHaveLength(3)
+  expect(barRuns(50).map(run => run.text).join('')).toMatch(/^█+50%░+$/)
+})
+
+test('the language: kept by another session until the person writes here', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on, { samples: ['почини, пожалуйста', 'и ещё один тест'] })
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+  const asked = async (text: string, origin: string) => {
+    await $.prompt.submit({ text, origin: { kind: origin }, wait: false } as never)
+    await clock.advance(5 * MINUTE)
+
+    return /latest messages start like this: (.*)\.$/m.exec(state.calls.at(-1)!.system)?.[1]
+  }
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  expect(await asked('the build is done, go on with it', 'peer')).toBe('«почини, пожалуйста», «и ещё один тест»')
+  expect(await asked('please run the failing tests', 'sdk')).toBe('«please run the failing tests»')
+  expect(await asked('and then the others too', 'composer')).toBe('«please run the failing tests», «and then the others too»')
+})
+
+test('an agent started beside another has a row of its own', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state } = many(on, {})
+  const agent = (id: string) => ({ id, type: 'general-purpose', description: `Agent ${id}`, status: 'running', kind: 'local_agent' })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  state.agents = [agent('g1')]
+  await ended($)
+  state.agents = [agent('g1'), agent('g2')]
+  await ended($)
+  await ended($)
+  expect((await rowsShown($)).map(row => row.slice(4, 12))).toEqual(['Agent g1', 'Agent g2'])
+})
+
+test('a command run before shows its usual time at once, before any look', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on, { durations: { '=a.sh': [10 * MINUTE], 'a.sh': [10 * MINUTE] } })
+
+  const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  expect((await rowsShown($))[0]).toContain('/ ~10m')
+  expect(state.calls).toHaveLength(0)
+})
+
+test('the tooltip gives the reason of a warning, in words where the row has a glyph', () => {
+  const wrong = (warn: string) => explain({ ...facts().watched, warn }, START + MINUTE, WORDS.en).join('\n')
+
+  expect(wrong('two suites fail')).toContain(WORDS.en.wrong('two suites fail'))
+  expect(wrong('⚠')).toContain(WORDS.en.wrong(WORDS.en.suspicious))
+  expect(wrong('⏸ 11m')).toContain(WORDS.en.wrong(WORDS.en.silent('11m')))
 })

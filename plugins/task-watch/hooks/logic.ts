@@ -28,9 +28,13 @@ export const readSettings = (options: Readonly<Record<string, unknown>>): Settin
 // A command meant to keep running until stopped: a dev server, a watcher, a
 // follow. Its silence is no alarm. The watcher model may also say so.
 const SERVICE =
-  /\b(vite|nodemon|http-server|live-server|uvicorn|gunicorn|hypercorn|webpack-dev-server|storybook)\b|\b(next|nuxt|astro|remix|svelte-kit|gatsby|ng) (dev|serve|start)\b|\b(npm|pnpm|yarn|bun) (run )?(dev|start|serve|watch|preview)\b|--watch\b|\bwatch\b|\bserve\b|http\.server|runserver|\bflask run\b|\brails s(erver)?\b|\btail -[fF]\b|journalctl\b.* -f\b|\bkubectl\b.*\b(logs|port-forward)\b|\bdocker(-| )compose up\b(?!.*(-d\b|--detach))/
+  /\b(nodemon|http-server|live-server|uvicorn|gunicorn|hypercorn|webpack-dev-server)\b|\b(vite|storybook)\b(?! build\b)|\b(next|nuxt|astro|remix|svelte-kit|gatsby|ng) (dev|serve|start)\b|\b(npm|pnpm|yarn|bun) (run )?([\w-]+:)*(dev|start|serve|watch|preview)\b|\s--watch\b|(^|[;&|(]\s*)watch\s|\bcargo watch\b|\sserve(\s|$)|http\.server|runserver|\bflask run\b|\brails s(erver)?\b|\btail -[fF]\b|journalctl\b.* -f\b|\bkubectl\b.*\b(logs|port-forward)\b|\bdocker(-| )compose\b[^;&|]*\bup\b(?!.*(\s-d\b|--detach))/
 
-export const looksLikeService = (command: string): boolean => SERVICE.test(command)
+// Parts of a command line that name a service or a watch and yet end: an
+// install of one, a wait for a run in CI or for a rollout.
+const ENDS = /\b(npm|pnpm|yarn|bun|pip3?) (i|install|add|ci)\b[^;&|]*|\bgh\b[^;&|]*|\bkubectl rollout\b[^;&|]*/g
+
+export const looksLikeService = (command: string): boolean => SERVICE.test(command.replace(ENDS, ''))
 
 // A timer the session starts for its own pacing is not work to watch.
 export const isTimer = (command: string): boolean => /^\s*sleep\s+[\d.]+[smhd]?\s*$/.test(command)
@@ -71,9 +75,6 @@ export const notices = (text: string): Notice[] => {
 
   return blocks.map(noticeOf).filter((notice): notice is Notice => notice !== null)
 }
-
-// The first of them, or null.
-export const notified = (text: string): Notice | null => notices(text)[0] ?? null
 
 // How a piece of work ended, as its row says it: well, badly, or stopped. The
 // mark says which; `detail` adds the exit code, or the engine's own word for a
@@ -200,52 +201,20 @@ export const formatSpan = (ms: number): string => {
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-// Whether a user row of the transcript is the person's own words: not a tool
-// result (no text), a summary of the conversation before, a skill's text or
-// another mod's message. What the app framed in tags, `sampleOf` leaves out.
-export const isOwnWords = (text: string): boolean => {
-  const start = text.trim()
-
-  return start !== '' && !/^(\[|(⚠ )?task-watch\b|This session is being continued from|Base directory for this skill|The \S+ plugin sent a message)/.test(start)
-}
-
 // How soon after work starts it is first looked at.
 export const FIRST_LOOK_MS = 20 * 1000
 
-// The start of a message of the person's own, kept as a sample of their language.
-// What is left out first: what the app wraps around a message (the page it was
-// sent from, a notice), comments, quoted lines, code and links, which are often
-// in another language than the person writes in.
-export const sampleOf = (text: string): string =>
+// An output as a terminal would show it: no colors nor other control signs, a
+// row that holds one is not drawn at all, and of a line written over itself (a
+// progress figure) its last state.
+export const plain = (text: string): string =>
   text
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, ' ')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`]*`/g, ' ')
-    .split('\n')
-    .filter(line => !line.trimStart().startsWith('>'))
-    .join(' ')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 40)
+    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_])/g, '')
+    .replace(/\r+\n/g, '\n')
+    .replace(/[^\n]*\r(?=[^\n])/g, '')
+    .replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]|\p{Cs}/gu, '')
 
-// Scripts that say in two or three signs what takes a word elsewhere.
-const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
-
-// Whether a message of the person's says enough of their language to write
-// in: a slash command or a word such as "ok" or "yes" does not.
-export const isSample = (text: string): boolean =>
-  !/^\s*[/<[]/.test(text) && ((text.match(/\p{L}/gu)?.length ?? 0) >= 8 || (text.match(DENSE)?.length ?? 0) >= 4)
-
-// How many messages the language is told by: one pasted or quoted in another
-// language does not turn it, where a single message did.
-const SAMPLES = 5
-
-export const withSample = (samples: readonly string[], text: string): string[] =>
-  isSample(text) ? [...samples, text].slice(-SAMPLES) : [...samples]
-
-export const tail = (text: string, limit: number): string => (text.length > limit ? `…${text.slice(-limit)}` : text)
+export const tail = (text: string, limit: number): string => (text.length > limit ? `…${text.slice(-limit)}` : text).replace(/\p{Cs}/gu, '')
 
 // What the mod found out about one piece of work, for the watcher to read.
 export type Facts = {
@@ -267,7 +236,7 @@ export type Facts = {
 
 // The session's name for work on one line: a command with no description is
 // named by its own start, whose line breaks would make the row taller.
-export const labelOf = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, 60)
+export const labelOf = (text: string): string => plain(plain(text).replace(/\s+/g, ' ').trim().slice(0, 60))
 
 // What the row calls the work: the watcher's name for it, in the person's
 // language, once it gave one; until then the name the session gave it.
@@ -345,9 +314,9 @@ export type Report = {
 }
 
 const oneLine = (text: string, limit: number): string => {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  const flat = plain(text).replace(/\s+/g, ' ').trim()
 
-  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat
+  return flat.length > limit ? `${plain(flat.slice(0, limit - 1))}…` : flat
 }
 
 // An object of Id to text, each text one line, cut at `limit`; others left out.
