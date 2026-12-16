@@ -12,6 +12,7 @@ This repository is a plugin marketplace: add it once, then install any mod from 
 | --- | --- |
 | [usage-band](plugins/usage-band) | A row above the prompt: whether the session is at work, a menu of quick messages and commands in your language, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work |
 | [task-watch](plugins/task-watch) | Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong |
+| [last-ask](plugins/last-ask) | A row above the prompt with your last message in the session and when you sent it; a click opens it whole, with the messages before it and the start of the answer |
 
 ![The usage band](plugins/usage-band/docs/band.svg)
 
@@ -23,6 +24,7 @@ Add the marketplace, then install a mod from it. From a shell:
 claude plugin marketplace add perky-team/claude-mods
 claude plugin install usage-band@perky-team
 claude plugin install task-watch@perky-team
+claude plugin install last-ask@perky-team
 ```
 
 Or at the prompt of a terminal session:
