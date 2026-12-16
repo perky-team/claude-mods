@@ -1,17 +1,9 @@
 {
   "name": "usage-band",
-  "version": "1.15.0",
-  "description": "A row above the prompt: whether the session is at work, a menu of quick messages and commands in your language, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work",
+  "version": "2.0.0",
+  "description": "A row above the prompt: whether the session is at work, the context fill, the 5-hour and weekly rate limits with their pace and time left, the prompt cache's share of the last turn, and counts of the agents and background commands at work",
   "author": { "name": "perky-team" },
   "license": "MIT",
   "repository": "https://github.com/perky-team/claude-mods",
-  "types": "./types/index.d.ts",
-  "userConfig": {
-    "quickMessages": {
-      "type": "string",
-      "title": "Quick messages",
-      "description": "The buttons of the 🗨 menu, each as name = message, with a semicolon between them: 📊 Status = Brief status; Compact = /compact. An emoji before the name is its icon. A message is put into the language you write in and may stand without a name; a slash command runs as typed",
-      "default": "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
-    }
-  }
+  "types": "./types/index.d.ts"
 }

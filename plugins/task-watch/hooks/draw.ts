@@ -2,8 +2,10 @@
 // its start. Nothing here touches the engine.
 
 import type { Ended, Watched } from '../types'
-import { formatShort, isService, nameOf, progressOf } from './logic'
+import { formatShort, isService, nameOf, plain, progressOf } from './logic'
 import type { Progress } from './logic'
+import { WORDS } from './words'
+import type { Words } from './words'
 
 // The state a row is in: its mark and its color.
 export type Tone = 'running' | 'warn' | 'service' | 'ok' | 'bad' | 'stopped'
@@ -44,53 +46,53 @@ export type Row = {
   tip: string
 }
 
-// What the row's figures mean, in words, for the pointer's tooltip: the row
-// itself has none of the mod's own.
 // The warning of a suspect verdict that gave no reason: the row draws the mark.
 export const WARN_ONLY = '⚠'
 
-export const explain = (work: Watched, now: number): string[] => {
+// What the row's figures mean, in words, for the pointer's tooltip: the row
+// itself has none of the mod's own.
+export const explain = (work: Watched, now: number, words: Words = WORDS.en): string[] => {
   const elapsed = now - work.startedAt
   const running = formatShort(elapsed)
   const lines: string[] = []
 
   if (isService(work)) {
-    lines.push(`Service, meant to keep running: up for ${running}`)
+    lines.push(words.service(running))
   } else if (work.kind === 'agent') {
-    lines.push(`Agent at work for ${running}`)
+    lines.push(words.agent(running))
   } else if (!work.usualMs) {
-    lines.push(`Running for ${running}; no earlier run on record to compare with`)
+    lines.push(words.first(running))
   } else {
     const usual = formatShort(work.usualMs)
     const progress = progressOf(elapsed, work.usualMs)!
 
     lines.push(
       progress.over
-        ? `Running for ${running}; earlier runs took ~${usual}, this one is ${formatShort(elapsed - work.usualMs)} longer`
-        : `Running for ${running}; earlier runs took ~${usual} (${progress.percent}% of it), about ${formatShort(work.usualMs - elapsed)} left`,
+        ? words.over(running, usual, formatShort(elapsed - work.usualMs))
+        : words.left(running, usual, progress.percent, formatShort(work.usualMs - elapsed)),
     )
   }
 
   if (work.warn) {
     const silent = /^⏸ (.+)$/.exec(work.warn)?.[1]
 
-    lines.push(`Looks wrong: ${silent ? `no new output for ${silent}` : work.warn === WARN_ONLY ? 'the watcher found it suspicious' : work.warn}`)
+    lines.push(words.wrong(silent ? words.silent(silent) : work.warn === WARN_ONLY ? words.suspicious : work.warn))
   }
 
   if (work.status) {
-    lines.push(`Now: ${work.status}`)
+    lines.push(words.now(work.status))
   }
 
   return lines
 }
 
-export const rowOf = (work: Watched, now: number): Row => {
+export const rowOf = (work: Watched, now: number, words: Words = WORDS.en): Row => {
   const elapsed = now - work.startedAt
   const service = isService(work)
   const progress = service ? null : progressOf(elapsed, work.usualMs)
   const tone: Tone = work.warn ? 'warn' : service ? 'service' : 'running'
   const name = nameOf(work)
-  const head = work.kind === 'command' ? `$ ${work.command.slice(0, 300)}` : ''
+  const head = work.kind === 'command' ? `$ ${plain(work.command.slice(0, 300))}` : ''
 
   return {
     id: work.id,
@@ -101,11 +103,11 @@ export const rowOf = (work: Watched, now: number): Row => {
     status: work.status && work.status !== name ? work.status : '',
     // A warning with no reason is the mark alone.
     warn: work.warn === WARN_ONLY ? '' : (work.warn ?? ''),
-    tip: [...explain(work, now), head, work.tail ?? ''].filter(Boolean).join('\n'),
+    tip: [...explain(work, now, words), head, work.tail ?? ''].filter(Boolean).join('\n'),
   }
 }
 
-export const endedRowOf = (work: Ended): Row => {
+export const endedRowOf = (work: Ended, words: Words = WORDS.en): Row => {
   const ran = formatShort(work.ranMs)
 
   return {
@@ -119,22 +121,22 @@ export const endedRowOf = (work: Ended): Row => {
     status: '',
     warn: '',
     tip: work.ok
-      ? `Ended well after ${ran}`
+      ? words.ended(ran)
       : work.stopped
-        ? `Stopped after ${ran}`
-        : `Failed after ${ran}${work.detail ? ` (${work.detail})` : ''}`,
+        ? words.stopped(ran)
+        : words.failed(ran, work.detail),
   }
 }
 
 // The rows of the band: work still running in the order it started, then
 // work that ended a moment ago.
-export const rowsOf = (watched: readonly Watched[], ended: readonly Ended[], now: number): Row[] => [
-  ...watched.map(work => rowOf(work, now)),
-  ...ended.filter(work => !watched.some(w => w.id === work.id)).map(endedRowOf),
+export const rowsOf = (watched: readonly Watched[], ended: readonly Ended[], now: number, words: Words = WORDS.en): Row[] => [
+  ...watched.map(work => rowOf(work, now, words)),
+  ...ended.filter(work => !watched.some(w => w.id === work.id)).map(work => endedRowOf(work, words)),
 ]
 
 // The terminal's bar: ten cells, the percent over the middle ones.
-export const BAR_CELLS = 10
+const BAR_CELLS = 10
 
 // The bar's cells as runs of one look: `filled` whether a cell stands in the
 // fill, `label` whether it holds the percent.
@@ -205,6 +207,17 @@ const twinned = (body: string): string =>
 
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}}</style>'
 const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
+
+// An eye at the start of each row: which mod the row is of, and in its tooltip
+// what the row shows.
+export const MARK_GLYPH = '◎'
+export const markSvg = (about: string): { source: string; width: number; height: number } => ({
+  source:
+    `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="18" viewBox="0 0 16 18"><style>.eye{fill:none;stroke:${TRACK};stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}@media (prefers-color-scheme: light){.eye{stroke:${LIGHT[TRACK]}}}</style>` +
+    `<g><title>${escape(about)}</title><rect width="16" height="18" fill="#000" fill-opacity="0"/><path class="eye" d="M1.2 9S3.7 4.4 8 4.4 14.8 9 14.8 9 12.3 13.6 8 13.6 1.2 9 1.2 9z"/><circle class="eye" cx="8" cy="9" r="2"/></g></svg>`,
+  width: 16,
+  height: 18,
+})
 
 export const rowSvg = (row: Row): { source: string; width: number; height: number } => {
   const color = HEX[row.tone]

@@ -4,15 +4,14 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { QuickItem } from '../types'
+import { noteOf, oneLine } from './logic'
+import { ownWords } from './language'
+import { noteAsk } from './recent'
+import { loadSamples, readSamples, remember } from './samples'
+import { wordsFor } from './words'
 
 export const QUICK_DEFAULT =
   "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
-
-const flat = (text: string, limit: number): string => {
-  const line = text.replace(/\s+/g, ' ').trim()
-
-  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line
-}
 
 // A button as wide as a long message would push the others off the row.
 const LABEL_LIMIT = 30
@@ -40,9 +39,9 @@ export const quickItems = (option: unknown): QuickItem[] => {
   for (const part of (typeof option === 'string' ? option : QUICK_DEFAULT).split(';')) {
     const line = part.replace(/\s+/g, ' ').trim()
     const at = line.indexOf(' = ')
-    const text = flat(at < 0 ? line : line.slice(at + 3), 300)
+    const text = oneLine(at < 0 ? line : line.slice(at + 3), 300)
     const name = at < 0 ? { label: text } : iconedName(line.slice(0, at).trim())
-    const label = flat(name.label, LABEL_LIMIT)
+    const label = oneLine(name.label, LABEL_LIMIT)
 
     if (text !== '' && label !== '' && !items.has(text)) {
       items.set(text, { ...name, label, text })
@@ -57,41 +56,6 @@ export const commandOf = (text: string): { command: string; args: string } | nul
   const found = /^\/(\S+)\s*(.*)$/.exec(text)
 
   return found ? { command: found[1]!, args: found[2]! } : null
-}
-
-const LETTERS = /\p{L}/gu
-// Scripts that say in two or three signs what takes a word elsewhere.
-const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
-
-// Texts the app or another mod puts in the person's place: the summary of a
-// compacted conversation, a skill's text, a mod's message.
-const NOT_OWN = /^([/<[]|This session is being continued from|Base directory for this skill|The \S+ plugin sent a message|(⚠ )?task-watch\b)/
-
-// The start of a message in the person's own words: what the app wraps around
-// it, comments, quotes, code and links are often in another language. Empty
-// for a command, or for a word too short to tell a language by.
-export const ownWords = (text: string): string => {
-  const own = text
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<([a-z][\w-]*)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, ' ')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`[^`]*`/g, ' ')
-    .split('\n')
-    .filter(line => !line.trimStart().startsWith('>'))
-    .join(' ')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-  return NOT_OWN.test(own) || ((own.match(LETTERS)?.length ?? 0) < 8 && (own.match(DENSE)?.length ?? 0) < 4) ? '' : own.slice(0, 40)
-}
-
-const SAMPLES = 5
-
-export const withSample = (samples: readonly string[], text: string): string[] => {
-  const own = ownWords(text)
-
-  return own === '' ? [...samples] : [...samples, own].slice(-SAMPLES)
 }
 
 const SCRIPTS = { Latin: /\p{Script=Latin}/gu, Cyrillic: /\p{Script=Cyrillic}/gu, Greek: /\p{Script=Greek}/gu, Arabic: /\p{Script=Arabic}/gu, Hebrew: /\p{Script=Hebrew}/gu, Han: /\p{Script=Han}/gu, Kana: /[\p{Script=Hiragana}\p{Script=Katakana}]/gu, Hangul: /\p{Script=Hangul}/gu, Devanagari: /\p{Script=Devanagari}/gu, Thai: /\p{Script=Thai}/gu }
@@ -128,8 +92,8 @@ export const withWords = (items: readonly QuickItem[], buttons: unknown): QuickI
   }
 
   const words = buttons.map((button: { label?: unknown; text?: unknown } | null) => ({
-    label: typeof button?.label === 'string' ? flat(button.label, LABEL_LIMIT) : '',
-    text: typeof button?.text === 'string' ? flat(button.text, 300) : '',
+    label: typeof button?.label === 'string' ? oneLine(button.label, LABEL_LIMIT) : '',
+    text: typeof button?.text === 'string' ? oneLine(button.text, 300) : '',
   }))
 
   if (words.some(word => word.label === '' || word.text === '' || word.text.startsWith('/'))) {
@@ -150,7 +114,7 @@ export const withWords = (items: readonly QuickItem[], buttons: unknown): QuickI
       return { ...item, text: word.text }
     }
 
-    return item.label === flat(item.text, LABEL_LIMIT) ? { ...item, label: flat(word.text, LABEL_LIMIT), text: word.text } : { ...item, ...word }
+    return item.label === oneLine(item.text, LABEL_LIMIT) ? { ...item, label: oneLine(word.text, LABEL_LIMIT), text: word.text } : { ...item, ...word }
   })
 }
 
@@ -162,14 +126,9 @@ export const parseButtons = (reply: string): unknown => {
   }
 }
 
-// What the model reads when the message reaches it inside a running turn. The
-// engine hands it over as the mod's note, so the note says whose words it has.
-export const noteOf = (text: string): string =>
-  `The person pressed the quick-message button while you work. Their message: «${text}». Answer it now, before your next tool call: a short message of your own in the chat, in the language of their message. What you write in your thinking they do not see, so an answer there is no answer. Then go on with the work you were doing.`
-
-const shown = atom({ plugin: 'usage-band', key: 'quick' } as const, quickItems(undefined))
+const shown = atom({ plugin: 'message-band', key: 'quick' } as const, quickItems(undefined))
 // The main loop's turn, as register.tsx keeps it.
-const inTurn = atom({ plugin: 'usage-band', key: 'inTurn' } as const, false)
+const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
 const STORE = 'quick'
 
 // A double click is one message.
@@ -185,7 +144,9 @@ export async function readQuick($: EngineInterface): Promise<QuickItem[]> {
 
 // What this load of the mod holds; a session that starts again begins anew.
 let source: QuickItem[] = []
-let samples: string[] = []
+// Whether the person's language is known by this conversation: the menu is not
+// translated anew for what another session kept.
+let isHeard = false
 let askedScript = ''
 let sinceAsked = 0
 let asking = false
@@ -201,18 +162,24 @@ async function submit($: EngineInterface, text: string): Promise<void> {
     const result = await $.prompt.submit({ text, asUser: true })
 
     if (result.drop !== undefined) {
-      $.ui.toast(`Not sent: ${result.drop}`)
+      $.ui.toast((await wordsFor($)).notSent(result.drop))
+
+      return
     }
+
+    // The mod's own prompt.submit hook is skipped for a prompt sent from a press.
+    await noteAsk($, text)
   } catch (error) {
-    $.ui.toast(`Not sent: ${error instanceof Error ? error.message : String(error)}`)
+    $.ui.toast((await wordsFor($)).notSent(error instanceof Error ? error.message : String(error)))
   }
 }
 
 async function translate($: EngineInterface): Promise<void> {
+  const samples = await readSamples($)
   const script = scriptOf(samples.join(' '))
   const messages = source.filter(item => commandOf(item.text) === null)
 
-  if (messages.length === 0 || samples.length === 0 || asking || (script === askedScript && sinceAsked < LOOK_EVERY)) {
+  if (messages.length === 0 || !isHeard || asking || (script === askedScript && sinceAsked < LOOK_EVERY)) {
     return
   }
 
@@ -241,7 +208,7 @@ async function translate($: EngineInterface): Promise<void> {
   }
 
   // The person changed languages while the model was asked.
-  if (askedScript !== '' && askedScript === script && scriptOf(samples.join(' ')) !== script) {
+  if (askedScript !== '' && askedScript === script && scriptOf((await readSamples($)).join(' ')) !== script) {
     await translate($)
   }
 }
@@ -250,7 +217,6 @@ async function translate($: EngineInterface): Promise<void> {
 // language is known; without one, the texts as the option has them.
 export async function startQuick($: EngineInterface, option: unknown): Promise<void> {
   source = quickItems(option)
-  samples = []
   askedScript = ''
   sinceAsked = 0
   sentAt = -Infinity
@@ -261,20 +227,11 @@ export async function startQuick($: EngineInterface, option: unknown): Promise<v
 
   await update($, shown, () => kept ?? source)
 
-  try {
-    const rows = await $.session.messages({ last: 200 })
+  // A message this menu sent is in the language the menu had, not a sign of
+  // the person's.
+  const sent = new Set([...source, ...(kept ?? [])].map(item => item.text))
 
-    // A message this menu sent is in the language the menu had, not a sign of
-    // the person's.
-    const sent = new Set([...source, ...(kept ?? [])].map(item => item.text))
-
-    for (const row of Array.isArray(rows) ? rows : []) {
-      samples = row.role === 'user' && !sent.has(row.text.trim()) ? withSample(samples, row.text) : samples
-    }
-  } catch {
-    // No transcript to read: the next message says the language.
-  }
-
+  isHeard = await loadSamples($, text => !sent.has(text.trim()))
   $.clock.after(0, () => translate($))
 }
 
@@ -284,7 +241,8 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
     return
   }
 
-  samples = withSample(samples, text)
+  await remember($, text)
+  isHeard = true
   sinceAsked += 1
   $.clock.after(0, () => translate($))
 }
@@ -300,15 +258,16 @@ export async function sendQuick($: EngineInterface, index: number): Promise<void
 
   sentAt = now
 
+  const words = await wordsFor($)
   const command = commandOf(text)
 
   // As the person would type it: the engine runs it once the session is idle.
   if (command !== null) {
     if (await read($, inTurn)) {
-      $.ui.toast(`${text} will run when this turn ends`)
+      $.ui.toast(words.willRun(text))
     }
 
-    void $.command.run(command).catch((error: unknown) => $.ui.toast(`Not run: ${error instanceof Error ? error.message : String(error)}`))
+    void $.command.run(command).catch((error: unknown) => $.ui.toast(words.notRun(error instanceof Error ? error.message : String(error))))
 
     return
   }
@@ -321,7 +280,9 @@ export async function sendQuick($: EngineInterface, index: number): Promise<void
     if (note.deny === undefined && (await read($, inTurn))) {
       waiting = text
       isCarried = false
-      $.ui.toast(`Sent: ${text}`)
+      $.ui.toast(words.sent(text))
+      // A note is no prompt: the row hears of it here.
+      await noteAsk($, text)
 
       return
     }

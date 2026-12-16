@@ -1,9 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { buttonLabel, commandOf, ownWords, parseButtons, quickItems, scriptOf, withSample, withWords } from './quick'
+import { buttonLabel, commandOf, parseButtons, quickItems, scriptOf, withWords } from './quick'
 
 const BAND = {
-  plugin: 'usage-band',
+  plugin: 'message-band',
   component: 'AbovePrompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
@@ -12,21 +12,41 @@ type On = Parameters<typeof mock.clock>[0]
 
 // What sits beneath the mod: a session with a transcript, a model and a prompt.
 const engine = (on: On, rows: string[] = []) => {
-  const state = { asked: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}, {"label": "Релиз", "text": "сделай релиз"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, toasts: [] as string[] }
+  const state = { asked: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}, {"label": "Релиз", "text": "сделай релиз"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, refused: false, broken: false, whileAsked: undefined as (() => Promise<void>) | undefined, toasts: [] as string[] }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({ value: { context: { window: 200000, percent: 42 }, rateLimits: [] } }) as never)
+  on('session.info', () => ({ value: { transcriptPath: '/none' } }) as never)
+  on('session.id', () => ({ value: 's1' }) as never)
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }) as never)
+  on('fs.list', () => ({ value: [] }) as never)
   on('session.messages', () => ({ value: rows.map(text => ({ role: 'user', text, toolUses: [] })) }) as never)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('model.complete', (_, e) => {
+  on('model.complete', async (_, e) => {
     state.asked.push(e.prompt as string)
+
+    const act = state.whileAsked
+
+    state.whileAsked = undefined
+    await act?.()
 
     return { value: { isAnswered: true, text: state.reply, usage: {} } } as never
   })
   on('prompt.submit', (_, e) => {
+    if (state.broken) {
+      throw new Error('broken')
+    }
+
+    if (state.refused) {
+      return { drop: 'a hook said no' }
+    }
+
     state.submitted.push({ text: e.text, ...(e.origin.kind === 'plugin' && e.origin.asUser ? { asUser: true as const } : {}) })
 
     return { text: e.text }
@@ -56,23 +76,12 @@ test('the option is a list of names and messages; a message may stand alone', as
   expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
   expect(quickItems(' a ;; Run it = npm test --x=5\n-y; set x=5 ; B = a')).toEqual([{ label: 'a', text: 'a' }, { label: 'Run it', text: 'npm test --x=5 -y' }, { label: 'set x=5', text: 'set x=5' }])
   expect(quickItems('  ')).toEqual([])
-  expect(quickItems('please run every test in the repository')[0]?.label).toBe('please run every test in the r…'.slice(0, 29) + '…')
+  expect(quickItems('please run every test in the repository')[0]?.label).toBe('please run every test in the…')
   expect(commandOf('/review the diff')).toEqual({ command: 'review', args: 'the diff' })
   expect(commandOf('what is /review')).toBe(null)
 })
 
-test('a sample is the person\'s own words', async () => {
-  expect(ownWords('<artifact-view-context artifact="7"> {"mode":"board"} </artifact-view-context> сделай кнопку крупнее')).toBe('сделай кнопку крупнее')
-  expect(ownWords('<pasted_content id="f2"> GET /api Error </pasted_content id="f2"> что это пришло?')).toBe('что это пришло?')
-  expect(ownWords('> Status every 5 minutes\n\nэто поправишь? `npm run` https://example.com/x')).toBe('это поправишь?')
-  expect(ownWords('да')).toBe('')
-  expect(ownWords('请修复构建')).toBe('请修复构建')
-  expect(ownWords('好的')).toBe('')
-  expect(ownWords('/compact the conversation')).toBe('')
-  expect(ownWords('[Request interrupted by user]')).toBe('')
-  // After a compaction the transcript opens with its summary, in English.
-  expect(ownWords('This session is being continued from a previous conversation that ran out of context.')).toBe('')
-  expect(withSample(['1', '2', '3', '4', '5'], 'что дальше делаем')).toEqual(['2', '3', '4', '5', 'что дальше делаем'])
+test('the alphabet most of a text is in', () => {
   expect(scriptOf('Да, после Segments и ещё раз')).toBe('Cyrillic')
   expect(scriptOf('123')).toBe('')
 })
@@ -132,6 +141,9 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
     await ui.press({ key: 'quick-2' })
     expect(state.submitted).toEqual([{ text: 'что дальше?', asUser: true }])
     expect(state.noted).toEqual([])
+    // It stands in the row as the person's last message.
+    await clock.advance(10)
+    expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d · что дальше\?$/ })).toBeTruthy()
     expect(await ui.find({ key: 'quick-1' })).toBeUndefined()
     // Again at once is the same click twice.
     await ui.press({ key: 'menu' })
@@ -166,9 +178,12 @@ test('while Claude works the message joins the running turn; unread at its end, 
   await ui.press({ key: 'quick-1' })
   expect(state.noted.length).toBe(1)
   expect(state.noted[0]).toContain('«статус кратко»')
-  expect(state.toasts).toEqual(['Sent: статус кратко'])
+  expect(state.toasts).toEqual(['Отправлено: статус кратко'])
+  // It stands in the row at once, before the turn ends.
+  expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d · статус кратко$/ })).toBeTruthy()
   await step()
   await $.turn.complete({ ...DONE, turnId: 't' })
+  await clock.advance(10)
   expect(state.submitted).toEqual([])
 
   // No request after it but a subagent's: at the turn's end it goes as the
@@ -181,6 +196,11 @@ test('while Claude works the message joins the running turn; unread at its end, 
   await $.turn.complete({ ...DONE, turnId: 't' })
   await clock.advance(10)
   expect(state.submitted.map(s => s.text)).toEqual(['статус кратко'])
+
+  // Sent twice, it stands once among the last messages.
+  await ui.press({ key: 'toggle' })
+  expect((await ui.findAll({ type: 'Text', text: /^\d\d:\d\d · статус кратко$/ })).length).toBe(1)
+  await ui.press({ key: 'toggle' })
 
   // Carried but answered in the thinking alone: it is sent at the end as well.
   state.submitted.length = 0
@@ -215,6 +235,35 @@ test('while Claude works the message joins the running turn; unread at its end, 
   await ui.press({ key: 'quick-1' })
   expect(state.submitted.map(s => s.text)).toEqual(['статус кратко'])
   await ui.unmount()
+})
+
+test('a quick message that is refused says so, and is not shown as sent', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const state = engine(on)
+
+  await $.session.start(START)
+  state.refused = true
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'quick-1' })
+  await clock.advance(10)
+  expect(state.toasts).toEqual(['Not sent: a hook said no'])
+  expect(await ui.find({ key: 'toggle' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('what is written over Remote Control tells the language too', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const state = engine(on)
+
+  await $.session.start(START)
+  await $.prompt.submit({ text: 'почему падает сборка', origin: { kind: 'bridge' }, wait: false } as never)
+  await clock.advance(10)
+  expect(state.asked.length).toBe(1)
 })
 
 test('another language is asked for once; the last translation opens the next session', async ($, on) => {
@@ -290,7 +339,71 @@ test('an empty option leaves the row without the button', { options: { quickMess
 
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ type: 'Button' })).toBeUndefined()
+  expect(await ui.find({ key: 'menu' })).toBeUndefined()
   expect(state.asked).toEqual([])
+  // Nothing sent and nothing set aside: no row at all.
+  expect(await ui.find({ key: 'stash' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a language changed while the model is asked is asked for at once', async ($, on) => {
+  const clock = mock.clock(on)
+  const stored = new Map<string, unknown>()
+
+  on('store.get', (_, e) => ({ value: stored.get(e.key) }) as never)
+  on('store.set', (_, e) => (stored.set(e.key, (e as { value: unknown }).value), { value: undefined }) as never)
+
+  const state = engine(on, ['почини тест'])
+  let answer = () => {}
+
+  state.whileAsked = () => new Promise<void>(resolve => (answer = resolve))
+  await $.session.start(START)
+  await clock.advance(10)
+  expect(state.asked).toHaveLength(1)
+  // A command of the list is no text to translate.
+  expect(state.asked[0]).toContain('Brief status')
+  expect(state.asked[0]).not.toContain('/compact')
+
+  for (const text of ['please run every test', 'and tell me about all of them', 'then go on with the work']) {
+    await $.prompt.submit({ text, origin: { kind: 'composer' }, wait: false } as never)
+    await clock.advance(10)
+  }
+
+  // One question at a time.
+  expect(state.asked).toHaveLength(1)
+  answer()
+  await clock.advance(10)
+  expect(state.asked).toHaveLength(2)
+  expect(state.asked[1]).toContain('«please run every test»')
+  expect((stored.get('quick') as { buttons: { text: string }[] }).buttons.map(button => button.text)).toEqual(['статус кратко', 'что дальше?', 'задавай мне вопросы, если есть', 'объясни проще', 'сделай релиз'])
+})
+
+test('the messages of another session are no reason to ask; nor is a word of no language', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on, { samples: ['почини тест'] })
+  const state = engine(on)
+
+  await $.session.start(START)
+  await clock.advance(10)
+  await $.prompt.submit({ text: 'ok', origin: { kind: 'composer' }, wait: false } as never)
+  await clock.advance(10)
+  expect(state.asked).toEqual([])
+})
+
+test('a quick message that fails says why', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const state = engine(on)
+
+  await $.session.start(START)
+  state.broken = true
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  await ui.press({ key: 'menu' })
+  await ui.press({ key: 'quick-1' })
+  await clock.advance(10)
+  expect(state.toasts).toHaveLength(1)
+  expect(state.toasts[0]).toMatch(/^Not sent: /)
   await ui.unmount()
 })

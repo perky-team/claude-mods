@@ -11,9 +11,6 @@ import {
   actionOf,
   describe,
   formatShort,
-  isOwnWords,
-  isSample,
-  isService,
   isStalled,
   labelOf,
   mayAlert,
@@ -23,41 +20,31 @@ import {
   outputAt,
   outputPathIn,
   parseReport,
+  plain,
   replyTokens,
   silentFor,
-  sampleOf,
   systemPrompt,
   tail,
   usual,
   wakeText,
-  withSample,
   withRun,
   WATCHER_TIMEOUT_MS,
 } from './logic'
 import type { Durations, Facts, Settings } from './logic'
+import { readSamples } from './samples'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
 const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
-const samples = atom({ plugin: 'task-watch', key: 'samples' } as const, [])
 // Agents whose end was already shown. One that ended with background work of
 // its own still lists as waiting, which is not work at hand: it is followed
 // again only when a turn of its own starts.
 const settled = atom({ plugin: 'task-watch', key: 'settled' } as const, [])
 
 const DURATIONS = 'durations'
-const SAMPLES = 'samples'
-// Where 1.4 kept the one message it went by.
-const SAMPLE = 'sample'
-// An output file past this is judged by its age alone: its end is not read.
-const READ_LIMIT = 1_000_000
+// How much of an output's end is read: a log may be of any size.
+const READ_LIMIT = 64 * 1024
 // How long the row of ended work stays.
 export const LINGER_MS = 60 * 1000
-
-// The samples in the store: a list, or the one message of an earlier version.
-const keptSamples = (list: unknown, one: unknown): string[] =>
-  (Array.isArray(list) ? list : [one])
-    .filter((text): text is string => typeof text === 'string')
-    .reduce((all: string[], text) => withSample(all, sampleOf(text)), [])
 
 async function durationsOf($: EngineInterface): Promise<Durations> {
   const stored: unknown = await $.store.get(DURATIONS)
@@ -196,7 +183,7 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
       if (Array.isArray(messages)) {
         const spoken = [...messages].reverse().find(m => m.role === 'assistant' && m.text.trim())
 
-        facts.last = tail(spoken?.text ?? '', 800)
+        facts.last = tail(plain(spoken?.text ?? ''), 800)
         facts.actions = messages
           .flatMap(m => (m.role === 'assistant' ? m.toolUses : []))
           .slice(-8)
@@ -204,13 +191,12 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
         // No file to date: words that changed since the last look are news.
         facts.saidAt = work.tail !== undefined && facts.last.trim() !== '' && lastLines(facts.last, 5) !== work.tail ? now : null
       }
-
     } else if (work.outputPath) {
       const stat = await $.fs.stat(work.outputPath)
 
       facts.silentMs = Math.max(0, now - stat.mtimeMs)
       facts.last =
-        stat.size <= READ_LIMIT ? tail(await $.fs.read(work.outputPath), 2500) : '(output too large to read)'
+        tail(plain(await $.fs.read(work.outputPath, { offset: Math.max(0, stat.size - READ_LIMIT), length: READ_LIMIT })), 2500)
     }
   } catch {
     // An output file not written yet, or a conversation not readable: the
@@ -275,30 +261,6 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
     facts.push(await gather($, work, now, durations))
   }
 
-  // Before the person has typed anything since the mod loaded, their last own
-  // messages in the transcript say which language they read; failing those, the
-  // last ones any session of theirs kept.
-  if ((await read($, samples)).length === 0) {
-    let found: string[] = []
-
-    try {
-      const rows = await $.session.messages({ last: 200 })
-
-      found = (Array.isArray(rows) ? rows : [])
-        .filter(row => row.role === 'user' && isOwnWords(row.text))
-        .reduce((all: string[], row) => withSample(all, sampleOf(row.text)), [])
-    } catch {
-      // No transcript to read.
-    }
-
-    if (found.length === 0) {
-      found = keptSamples(await $.store.get(SAMPLES), await $.store.get(SAMPLE))
-    }
-
-    // What was typed while the store was read stands.
-    await update($, samples, now => (now.length > 0 ? now : found))
-  }
-
   // A service whose output has not moved since the last look gives the
   // watcher nothing to read: it is not asked about it.
   const asked = facts.filter(f => needsWatcher(f, now))
@@ -308,7 +270,7 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
     try {
       const reply = await $.model.complete({
         model: settings.model,
-        system: systemPrompt(settings.language, await read($, samples)),
+        system: systemPrompt(settings.language, await readSamples($)),
         prompt: asked.map(describe).join('\n\n---\n\n'),
         maxTokens: replyTokens(asked.length),
         timeoutMs: WATCHER_TIMEOUT_MS,
@@ -356,12 +318,13 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
 
   const known = await read($, watched)
   const current = (f: Facts): Facts => ({ ...f, watched: known.find(w => w.id === f.watched.id) ?? f.watched })
-  const looked = facts.map(current)
+  // Work that ended while the watcher was asked has its own row by now.
+  const looked = facts.filter(f => known.some(w => w.id === f.watched.id)).map(current)
   // What looks wrong: work silent for the stall time, in the row as ⏸ and its
   // span; and the work the watcher named, with its reason. A name that matches
   // nothing falls on the only work it was asked about, or on none.
   const named = report?.verdict === 'suspect'
-    ? (looked.find(f => f.watched.id === report.subject) ?? (asked.length === 1 ? current(asked[0]!) : null))
+    ? (looked.find(f => f.watched.id === report.subject) ?? (asked.length === 1 ? (looked.find(f => f.watched.id === asked[0]!.watched.id) ?? null) : null))
     : null
   const wrong = new Map<string, { facts: Facts; why: string; wakeWhy: string }>()
 
@@ -381,14 +344,14 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
     return ackedAt > 0 && !(changedAt !== null && changedAt > ackedAt)
   }
   const open = [...wrong.values()].filter(w => !accepted(w.facts))
-  // A look with no report keeps the watcher's earlier warnings: it learned
-  // nothing new of them. Silence it can still tell.
-  const keep = report === null && asked.length > 0
+  // Work the watcher said nothing of, as it gave no report or was not asked
+  // about it, keeps its earlier warning. Silence the look can still tell.
+  const isUntold = (id: string): boolean => report === null || !asked.some(f => f.watched.id === id)
 
   await update($, watched, all =>
     all.map(w => {
       const mine = open.find(o => o.facts.watched.id === w.id)
-      const earlier = keep && w.warn && !w.warn.startsWith('⏸') ? w.warn : ''
+      const earlier = isUntold(w.id) && w.warn && !w.warn.startsWith('⏸') ? w.warn : ''
 
       return { ...w, warn: mine ? mine.why : earlier }
     }),
@@ -470,15 +433,4 @@ export async function look($: EngineInterface, settings: Settings): Promise<void
   } finally {
     isLooking = false
   }
-}
-
-// The person's own message, kept among the samples of the language to write in,
-// for this session and as the fallback of the next.
-export async function remember($: EngineInterface, text: string): Promise<void> {
-  if (!isSample(text)) {
-    return
-  }
-
-  await update($, samples, all => withSample(all, text))
-  await $.store.set(SAMPLES, await read($, samples))
 }

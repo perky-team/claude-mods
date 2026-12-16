@@ -1,4 +1,6 @@
 import type { Cache, Compaction, Limit, Snapshot } from '../types'
+import { WORDS } from './words'
+import type { Words } from './words'
 
 export type { Cache, Compaction }
 
@@ -80,15 +82,16 @@ export const isUnread = (snap: Snapshot): boolean =>
 // Whether the limits are drawn faded: too old, or of an unknown age.
 export const isFaded = (snap: Snapshot, now: number): boolean => isStale(snap.limitsAt, now) || isUnread(snap)
 
-export const NOT_READ = 'not read in this session yet'
-
 // The age of the limits, after their figure: " · read 6 min ago".
-export const formatAge = (limitsAt: number | null, now: number): string =>
-  limitsAt === null ? ` · ${NOT_READ}` : ` · read ${Math.floor((now - limitsAt) / 60000)} min ago`
+export const formatAge = (limitsAt: number | null, now: number, words: Words = WORDS.en): string => {
+  const said = limitsAt === null ? words.notRead : words.readAgo(Math.floor((now - limitsAt) / 60000))
+
+  return ` · ${said}`
+}
 
 // The same as a line of a tooltip of its own: "Read 6 min ago".
-export const ageLine = (limitsAt: number | null, now: number): string => {
-  const said = formatAge(limitsAt, now).slice(' · '.length)
+export const ageLine = (limitsAt: number | null, now: number, words: Words = WORDS.en): string => {
+  const said = formatAge(limitsAt, now, words).slice(' · '.length)
 
   return said.charAt(0).toUpperCase() + said.slice(1)
 }
@@ -258,22 +261,22 @@ export const paceColor = (pace: Pace): Level => {
 }
 
 // A span of time in words: "2h 10m", "3d 4h", "45m".
-export const formatSpan = (ms: number): string => {
+export const formatSpan = (ms: number, { units }: Words = WORDS.en): string => {
   const minutes = Math.max(0, Math.round(ms / MINUTE_MS))
   const days = Math.floor(minutes / 1440)
   const hours = Math.floor((minutes % 1440) / 60)
   const mins = minutes % 60
 
   if (days > 0) {
-    return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+    return hours > 0 ? `${days}${units.day} ${hours}${units.hour}` : `${days}${units.day}`
   }
 
-  return hours > 0 ? `${hours}h ${two(mins)}m` : `${mins}m`
+  return hours > 0 ? `${hours}${units.hour} ${two(mins)}${units.minute}` : `${mins}${units.minute}`
 }
 
 // What the pace badge means, for a pointer resting on it: the use against an
 // even spend over the window, and when the limit runs out at this rate.
-export const paceTitle = (name: string, limit: Limit | null, length: number, now: number): string | undefined => {
+export const paceTitle = (name: string, limit: Limit | null, length: number, now: number, words: Words = WORDS.en): string | undefined => {
   const pace = windowPace(limit, length, now)
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
 
@@ -283,48 +286,38 @@ export const paceTitle = (name: string, limit: Limit | null, length: number, now
 
   const points = Math.round(pace.delta)
   const used = Math.round(limit.percentUsed)
-  const head =
-    points > 0
-      ? `Pace: ${points}% ahead of an even spend`
-      : points < 0
-        ? `Pace: ${-points}% under an even spend`
-        : 'Pace: on an even spend'
-  const plan = `Spread evenly over the window, the ${name} would be at ${Math.round(pace.expected)}% by now; it is at ${used}%.`
+  const head = points > 0 ? words.ahead(points) : points < 0 ? words.under(-points) : words.even
+  const plan = words.plan(name, Math.round(pace.expected), used)
   const elapsed = (pace.expected / 100) * length
   const ahead = resetsAt - now
-  let rate = 'At this rate it lasts until the reset.'
+  let rate = words.lasts
 
   if (used >= 100) {
-    rate = `Used up; it frees at the reset in ${formatSpan(ahead)}.`
+    rate = words.usedUp(formatSpan(ahead, words))
   } else if (used > 0 && elapsed > 0) {
     const runsOut = ((100 - used) / used) * elapsed
 
     if (runsOut < ahead) {
-      rate = `At this rate it runs out in ${formatSpan(runsOut)}, ${formatSpan(ahead - runsOut)} before the reset.`
+      rate = words.runsOut(formatSpan(runsOut, words), formatSpan(ahead - runsOut, words))
     }
   }
 
   return `${head}\n${plan}\n${rate}`
 }
 
-export const LEFT_COLORS = 'The time turns from red to green as the reset comes near.'
-
 // The terminal draws the time left in three theme colors rather than a
 // gradient: green in the last third of the window, red in the first.
 export const leftLevel = (share: number): Level => (share < 1 / 3 ? 'success' : share < 2 / 3 ? 'warning' : 'error')
 
 // What the time after the badge means, for a pointer resting on it.
-export const leftTitle = (name: string, limit: Limit | null, now: number): string | undefined => {
+export const leftTitle = (name: string, limit: Limit | null, now: number, words: Words = WORDS.en): string | undefined => {
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
 
   if (limit === null || Number.isNaN(resetsAt)) {
     return undefined
   }
 
-  return (
-    `Resets in ${formatSpan(resetsAt - now)}, at ${formatReset(limit.resetsAt)}: the ${name} starts again from 0%.\n` +
-    LEFT_COLORS
-  )
+  return `${words.left(formatSpan(resetsAt - now, words), formatReset(limit.resetsAt), name)}\n${words.leftColors}`
 }
 
 export const NO_CACHE: Cache = { read: 0, write: 0, plain: 0 }
@@ -364,16 +357,16 @@ export const formatTokens = (n: number): string =>
 // compacted. Without the engine's breakdown, the share of the window alone.
 export type ContextFigures = { percent: number | null; fillShare?: number; mark?: number; title: string }
 
-export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined): ContextFigures => {
+export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined, words: Words = WORDS.en): ContextFigures => {
   if (!compaction || compaction.window <= 0 || compaction.at <= 0) {
-    return { percent: contextPercent, title: `Context ${formatPercent(contextPercent)}` }
+    return { percent: contextPercent, title: words.context(formatPercent(contextPercent)) }
   }
 
   const { tokens, at, window } = compaction
   const ofWindow = (tokens / window) * 100
 
   if (at >= window) {
-    return { percent: ofWindow, title: `Context ${formatPercent(ofWindow)}: ${formatTokens(tokens)} of ${formatTokens(window)}` }
+    return { percent: ofWindow, title: words.contextOf(formatPercent(ofWindow), formatTokens(tokens), formatTokens(window)) }
   }
 
   const ofPoint = (tokens / at) * 100
@@ -382,29 +375,25 @@ export const contextFigures = (contextPercent: number | null, compaction: Compac
     percent: ofPoint,
     fillShare: Math.min(1, tokens / window),
     mark: at / window,
-    title:
-      `Context ${formatPercent(ofPoint)} of the auto-compact point: ${formatTokens(tokens)} of ${formatTokens(at)}\n` +
-      `The model's window is ${formatTokens(window)} (${formatPercent(ofWindow)} used); past the mark the conversation is compacted.`,
+    title: words.contextOfPoint(formatPercent(ofPoint), formatTokens(tokens), formatTokens(at), formatTokens(window), formatPercent(ofWindow)),
   }
 }
 
 export const CACHE_GLYPH = '⛁'
 
-export const cacheTitle = (last: Cache | null, session: Cache): string => {
+export const cacheTitle = (last: Cache | null, session: Cache, words: Words = WORDS.en): string => {
   const share = cacheShare(last)
-
-  if (last === null || share === null) {
-    return 'Prompt cache: no turn has ended yet in this session.'
-  }
-
   const whole = cacheShare(session)
 
-  return (
-    `Prompt cache: ${formatPercent(share)} of the last turn's input came from the cache ` +
-    `(${formatTokens(last.read)} read, ${formatTokens(last.write)} written, ${formatTokens(last.plain)} uncached).\n` +
-    (whole === null ? '' : `This session: ${formatPercent(whole)} (${formatTokens(session.read)} of ${formatTokens(cacheTotal(session))} input tokens).\n`) +
-    'Low means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more.'
-  )
+  if (last === null || share === null) {
+    return words.noCache
+  }
+
+  return [
+    words.cache(formatPercent(share), formatTokens(last.read), formatTokens(last.write), formatTokens(last.plain)),
+    ...(whole === null ? [] : [words.cacheSession(formatPercent(whole), formatTokens(session.read), formatTokens(cacheTotal(session)))]),
+    words.cacheLow,
+  ].join('\n')
 }
 
 // The statuses of an agent that is still at work, or about to be.
@@ -422,33 +411,12 @@ export const formatCommands = (count: number): string => `▣ ${count}`
 // A timer the session starts for its own pacing is not work in the background.
 export const isTimer = (command: string): boolean => /^\s*sleep\s+[\d.]+[smhd]?\s*$/.test(command)
 
-// The id of the background task a notification of the engine's reports ended.
-export const endedTask = (text: string): string | null => endedTasks(text)[0] ?? null
-
 // Every task a prompt of notices reports ended: the engine may join several.
 export const endedTasks = (text: string): string[] =>
   [...text.matchAll(/<task-id>([^<]+)<\/task-id>/g)].map(found => found[1]!.trim()).filter(Boolean)
 
-// The menu button: a speech bubble, open or not. A cross while open would
-// read as a "no" to the check mark left of it. The
-// variation selector asks for the plain glyph over the colored emoji.
-export const MENU_GLYPH = '\u{1F5E8}\uFE0E'
-export const COMPACT_QUEUED = 'Compaction will run when this turn ends'
-// A press while a compaction already runs, with no turn to wait for.
-export const COMPACT_RUNNING = 'Compacting the conversation…'
-// The glyph while a compaction waits for the turn to end.
-export const COMPACT_QUEUED_GLYPH = '⏳\uFE0E'
-export const notCompacted = (why: string): string => `Not compacted: ${why}`
-
 // The mobile app has no pointer to rest on a part: a button opens these lines.
 export const EXPLAIN_GLYPH = 'ⓘ'
-export const EXPLAIN_FOOT = 'check: idle, turning arc: working · cylinder: prompt cache · robot: agents at work · terminal: background commands'
-
-// What a pointer resting on the menu button is shown, on a card of fixed
-// colors that read under a light and a dark theme alike.
-export const MENU_TIP = 'Quick messages and commands'
-export const TIP_GROUND = '#3f3f46'
-export const TIP_INK = '#f4f4f5'
 
 // Whether the session is at work: a turn under way, or agents or commands of
 // its own still running in the background. Read from the session itself, not
@@ -458,9 +426,8 @@ export type Activity = 'working' | 'done'
 export const activityOf = (isTurn: boolean, agents: number, commands: number): Activity =>
   isTurn || agents > 0 || commands > 0 ? 'working' : 'done'
 
-// The terminal's glyph for it, and what a pointer resting on it is told.
+// At the row's start in a terminal: which mod the row is of.
+export const MARK_GLYPH = '◔'
+
+// The terminal's glyph for it.
 export const ACTIVITY_GLYPH: Record<Activity, string> = { working: '◌', done: '✓' }
-export const ACTIVITY_TITLE: Record<Activity, string> = {
-  working: 'Working',
-  done: 'Done: no turn, agent or command is running',
-}

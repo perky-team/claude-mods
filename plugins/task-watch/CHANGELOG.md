@@ -2,6 +2,23 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.6.0 - 2026-12-16
+
+### Added
+
+- The tooltips are in the language you write in: English, Russian or Ukrainian.
+- An eye at the start of each row, whose tooltip says what the row shows.
+
+### Changed
+
+- Of a large output the last 64 KB are read; one over 1 MB was not read at all.
+
+### Fixed
+
+- Color codes and other control signs in an output or a command no longer keep the row from being drawn, and a progress figure written over itself is read by its last state.
+- A command that only names a service, such as an install of vite, `vite build` or a wait for a CI run, is no longer taken for one that never ends; `npm run app:dev` now is.
+- Work that ended while the watcher was asked about it no longer gets a warning, and a warning on work the watcher was not asked about stays.
+
 ## 1.5.0 - 2026-12-15
 
 - The rows keep to your language better. The watcher names the language before it writes in it; asked for the lines alone, it often kept to the English of the output it read.
