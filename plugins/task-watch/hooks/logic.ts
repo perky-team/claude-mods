@@ -447,6 +447,17 @@ export const mayAlert = (watched: Watched, changedAt: number | null): boolean =>
 
 // Whether the watcher has anything new to read about this work since the last
 // look: any task or agent; a service only once its output has moved.
+// How long a background command may go with no output file before it is
+// taken for no background work at all.
+export const NO_OUTPUT_MS = 5 * 60 * 1000
+
+// A command whose output file the engine named and no look ever found.
+export const isUnreal = (facts: Facts, now: number): boolean => {
+  const work = facts.watched
+
+  return work.kind === 'command' && Boolean(work.outputPath) && facts.silentMs === null && !work.outputSeen && now - work.startedAt >= NO_OUTPUT_MS
+}
+
 export const needsWatcher = (facts: Facts, now: number): boolean => {
   if (!isService(facts.watched)) {
     return true

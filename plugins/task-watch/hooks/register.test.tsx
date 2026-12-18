@@ -10,6 +10,8 @@ import {
   systemPrompt,
   isStalled,
   isLeftBehind,
+  isUnreal,
+  NO_OUTPUT_MS,
   isTimer,
   mayAlert,
   notices,
@@ -1541,6 +1543,8 @@ test('the language: kept by another session until the person writes here', async
   mock.store(on, { samples: ['почини, пожалуйста', 'и ещё один тест'] })
 
   const { state, bash } = many(on, { 'a.sh': 'c1' })
+
+  state.files['/tmp/x/c1.output'] = { at: START, text: 'a' }
   const asked = async (text: string, origin: string) => {
     await $.prompt.submit({ text, origin: { kind: origin }, wait: false } as never)
     await clock.advance(5 * MINUTE)
@@ -2012,4 +2016,68 @@ test('a row no one can end goes at the start: a command waited on, or an id that
   expect(isLeftBehind({ kind: 'command', id: 'b9ozja2eb' })).toBe(false)
   expect(isLeftBehind({ kind: 'command', id: 'bash_1-x' })).toBe(false)
   expect(isLeftBehind({ kind: 'agent', id: 'a.b/c' })).toBe(false)
+})
+
+test('a command whose output file no look finds in five minutes was no background work: its row goes, with no end', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { state, bash } = many(on, { 'real.sh': 'r1', 'quoted.sh': 'q1' })
+
+  state.files['/tmp/x/r1.output'] = { at: START, text: '' }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await bash($, { command: 'real.sh', description: 'Real', run_in_background: true })
+  await bash($, { command: 'quoted.sh', description: 'Quoted', run_in_background: true })
+  expect((await rowsShown($)).map(row => row.split(' · ')[0])).toEqual(['◎ ▸ Real', '◎ ▸ Quoted'])
+
+  // Under five minutes both stay; then the one with no file goes, unmarked.
+  await clock.advance(4 * MINUTE)
+  expect(await rowsShown($)).toHaveLength(2)
+  await clock.advance(2 * MINUTE)
+  expect((await rowsShown($)).map(row => row.split(' · ')[0])).toEqual(['◎ ▸ Real'])
+  // The transcript read again does not bring it back.
+  await clock.advance(MINUTE)
+  expect((await rowsShown($)).map(row => row.split(' · ')[0])).toEqual(['◎ ▸ Real'])
+
+  // A file seen once and gone since does not take the row away.
+  delete state.files['/tmp/x/r1.output']
+  await clock.advance(10 * MINUTE)
+  expect((await rowsShown($)).map(row => row.split(' · ')[0])).toEqual(['◎ ▸ Real'])
+})
+
+test('no background work: an output file the engine named, never found, for five minutes', () => {
+  const work = (over: Partial<Facts['watched']> = {}) => facts({ watched: { ...facts().watched, startedAt: START, ...over }, silentMs: null })
+  const later = START + NO_OUTPUT_MS
+
+  expect(isUnreal(work(), later)).toBe(true)
+  expect(isUnreal(work(), later - 1)).toBe(false)
+  // Its file found now, or once before; no file named; an agent.
+  expect(isUnreal({ ...work(), silentMs: 0 }, later)).toBe(false)
+  expect(isUnreal(work({ outputSeen: true }), later)).toBe(false)
+  expect(isUnreal(work({ outputPath: null }), later)).toBe(false)
+  expect(isUnreal(work({ kind: 'agent' }), later)).toBe(false)
+})
+
+test('a command taken for no background work is not followed again when the transcript is read from its newest rows', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add, state } = transcript(on)
+
+  quiet(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  add(bashUse('q1', 'quoted.sh'))
+  await turnEnds($)
+  expect(await rowsShown($)).toHaveLength(1)
+
+  // No output file in six minutes: the row goes.
+  await clock.advance(6 * MINUTE)
+  expect(await rowsShown($)).toEqual([])
+
+  // A compaction: the transcript is read from its newest rows, the call among them.
+  state.isGone = true
+  await turnEnds($)
+  expect(await rowsShown($)).toEqual([])
 })

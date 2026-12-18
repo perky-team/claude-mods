@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.2 - 2026-12-18
+
+### Fixed
+
+- A row for a command that was no background work, such as one 1.8.0 took from quoted words and whose id looks like a task's, stayed until the session ended. The engine writes a background command's output file as it starts it, so a command whose named file no look found for 5 minutes now has its row taken away, with no end shown, and is not followed again.
+
 ## 1.8.1 - 2026-12-18
 
 ### Fixed

@@ -13,6 +13,7 @@ import {
   formatShort,
   isStalled,
   isLeftBehind,
+  isUnreal,
   labelOf,
   mayAlert,
   nameOf,
@@ -431,11 +432,26 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
   }
 
   const durations = await durationsOf($)
-  const facts: Facts[] = []
+  const gathered: Facts[] = []
 
   for (const work of list) {
-    facts.push(await gather($, work, now, durations))
+    gathered.push(await gather($, work, now, durations))
   }
+
+  // The engine writes a background command's output file as it starts it: a
+  // command whose file no look ever found was no background work, words
+  // that a command's output quoted, say. Its row goes, with no word of an end.
+  const unreal = gathered.filter(f => isUnreal(f, now)).map(f => f.watched.id)
+
+  for (const id of unreal) {
+    await settle($, id)
+  }
+
+  if (unreal.length > 0) {
+    await update($, watched, all => all.filter(w => !unreal.includes(w.id)))
+  }
+
+  const facts = gathered.filter(f => !unreal.includes(f.watched.id))
 
   // A service whose output has not moved since the last look gives the
   // watcher nothing to read: it is not asked about it.
@@ -485,6 +501,7 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
         ...(seen && w.kind === 'command' ? { usualMs: seen.usualMs } : {}),
         service: w.service === true || services.has(w.id),
         outputAt: changedAt ?? w.outputAt ?? 0,
+        ...(seen && seen.silentMs !== null ? { outputSeen: true } : {}),
         ...(titles[w.id] ? { title: titles[w.id] } : {}),
         ...(status ? { status } : {}),
         ...(seen?.last.trim() ? { tail: lastLines(seen.last, 5) } : {}),
