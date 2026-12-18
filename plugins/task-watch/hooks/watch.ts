@@ -12,6 +12,7 @@ import {
   describe,
   formatShort,
   isStalled,
+  isLeftBehind,
   labelOf,
   mayAlert,
   nameOf,
@@ -257,8 +258,10 @@ export async function endForeground($: EngineInterface, settings: Settings, call
 
 // Rows of commands the main loop waited on, left by a load of the mod that
 // was replaced while they ran: no one is left to see them end.
+// Rows of a command whose id is no task's either, which 1.8.0 and before took
+// from a command's output that quoted an engine's answer.
 export async function dropForeground($: EngineInterface): Promise<void> {
-  await update($, watched, list => (list.some(w => w.foreground) ? list.filter(w => !w.foreground) : list))
+  await update($, watched, list => (list.some(isLeftBehind) ? list.filter(w => !isLeftBehind(w)) : list))
 }
 
 // An id whose end was shown: a command whose call the transcript is read for
