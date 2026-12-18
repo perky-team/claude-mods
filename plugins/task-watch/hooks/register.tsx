@@ -3,8 +3,8 @@ import type { Register } from 'claude-code'
 
 import { MARK_GLYPH, MARK, THEME, barRuns, markSvg, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
-import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, notices, readSettings } from './logic'
-import { LINGER_MS, acknowledge, clearStale, finish, heard, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notices, readSettings } from './logic'
+import { FOREGROUND_MS, LINGER_MS, acknowledge, clearStale, dropForeground, endForeground, finish, followForeground, heard, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
 import { isTyped, loadSamples, remember } from './samples'
 import { learnWords, wordsFor } from './words'
 
@@ -36,6 +36,7 @@ export const register: Register = (on, options) => {
     // Calls made before the mod started are not new work; a reload keeps
     // reading from where the last load left off.
     await skipCalls($).catch(() => undefined)
+    await dropForeground($)
 
     ticking?.cancel()
     ticking = $.clock.every(settings.intervalMs, () => look($, settings))
@@ -96,6 +97,28 @@ export const register: Register = (on, options) => {
     }
 
     return next(e)
+  })
+
+  // A command the main loop waits on: a row once it has run half a minute,
+  // which says how it ended. One sent to the background goes on as such.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (e.tool !== 'Bash' || e.agentId !== undefined || e.run_in_background === true || !e.tool_use_id || isTimer(e.command)) {
+      return next(e)
+    }
+
+    const call = { id: e.tool_use_id, command: e.command, description: e.description ?? '' }
+    const startedAt = await $.clock.now()
+    const timer = $.clock.after(FOREGROUND_MS, () => followForeground($, call, startedAt))
+    let answer: Awaited<ReturnType<typeof next>> | null = null
+
+    try {
+      answer = await next(e)
+
+      return answer
+    } finally {
+      timer.cancel()
+      await endForeground($, settings, call, answer).catch(() => undefined)
+    }
   })
 
   // Each request of the main loop comes after the answers of the calls before

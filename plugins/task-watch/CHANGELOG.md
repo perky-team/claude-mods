@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.0 - 2026-12-18
+
+### Added
+
+- An ordinary Bash command of the main loop, one Claude waits on, gets a row once it has run 30 seconds: its time, a bar against its earlier runs, and how it ended (done, `exit N`, stopped). Its time goes on record like a background command's. The watcher does not look at it and Claude is not woken over it: there is no output to read while it runs, and Claude is waiting for it anyway. One sent to the background while it runs (ctrl+b, its timeout) goes on as background work, from the time it started.
+
 ## 1.7.0 - 2026-12-18
 
 ### Changed

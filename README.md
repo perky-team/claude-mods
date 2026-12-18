@@ -57,6 +57,7 @@ Terminal:
 - progress and time left, by the command's earlier runs
 - a warning when work is stuck or going wrong, and a signal to Claude to look into it
 - the outcome: done, failed or stopped
+- a row too for an ordinary command Claude waits on, once it runs over 30 seconds: its time and progress by earlier runs
 
 ## Install
 

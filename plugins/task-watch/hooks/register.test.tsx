@@ -1838,3 +1838,163 @@ test('each request of the main loop reads on first; an agent\'s requests do not'
   // The transcript was empty at the start: the first read takes the newest rows.
   expect(state.reads).toEqual(['last 1', 'last 20'])
 })
+
+// A session whose Bash commands the main loop waits on: each runs until the
+// test answers it.
+const waited = (on: On) => {
+  const state = {
+    asked: 0,
+    woken: [] as string[],
+    running: new Map<string, (answer: object) => void>(),
+  }
+
+  mock.store(on)
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__task-watch__${e.name}` } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.messages', () => ({ value: [] }) as never)
+  on('classic.PostToolUse', () => ({}))
+  on('model.complete', (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
+    state.asked += 1
+
+    return { value: { isAnswered: true, text: '{"statuses": {}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } } as never
+  })
+  on('prompt.submit', (_, e) => {
+    if (e.origin.kind === 'plugin') {
+      state.woken.push(e.text)
+    }
+
+    return { text: e.text }
+  })
+  on('tool.call', (_, e) => new Promise(resolve => state.running.set(String(e.tool_use_id), answer => resolve(answer as never))))
+
+  // A call started and left running; `answer` ends it.
+  const run = ($: Tested, id: string, input: Record<string, unknown>) => {
+    const done = $.tool.call({ tool: 'Bash', tool_use_id: id, ...input } as never)
+
+    return {
+      done,
+      answer: async (answer: object) => {
+        state.running.get(id)!(answer)
+        await done
+      },
+    }
+  }
+
+  return { state, run }
+}
+
+const OK = { result: { stdout: 'ok', stderr: '', interrupted: false }, text: 'ok' }
+
+test('a command the main loop waits on has a row after half a minute, never a look or a wake-up, and its time goes on record', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+
+  const { state, run } = waited(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // A short one has no row, and no time on record.
+  const short = run($, 'tu-short', { command: 'git status', description: 'Status' })
+
+  await clock.advance(5000)
+  await short.answer(OK)
+  await clock.advance(30 * 1000)
+  expect(await rowsShown($)).toEqual([])
+
+  const e2e = run($, 'tu-e2e', { command: 'task e2e', description: 'Run e2e' })
+
+  await clock.advance(29 * 1000)
+  expect(await rowsShown($)).toEqual([])
+  await clock.advance(2000)
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run e2e · 31s'])
+
+  // Silent past the stall time: the watcher is not asked, the model not woken.
+  await clock.advance(15 * MINUTE)
+  expect(state.asked).toBe(0)
+  expect(state.woken).toEqual([])
+  expect((await rowsShown($))[0]).toMatch(/^◎ ▸ Run e2e · 16m/)
+
+  await e2e.answer(OK)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ✓ Run e2e · 16m/)
+  await clock.advance(2 * MINUTE)
+  expect(await rowsShown($)).toEqual([])
+
+  // The next run has the first one's time to go by.
+  const again = run($, 'tu-again', { command: 'task e2e', description: 'Run e2e' })
+
+  await clock.advance(31 * 1000)
+  expect((await rowsShown($))[0]).toContain('/ ~16m')
+  await again.answer(OK)
+})
+
+test('a command the main loop waits on that fails, is stopped, or is refused says so', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+
+  const { run } = waited(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const failed = run($, 'tu-f', { command: 'npm test', description: 'Tests' })
+  const stopped = run($, 'tu-s', { command: 'npm run build', description: 'Build' })
+  const refused = run($, 'tu-r', { command: 'make', description: 'Make' })
+
+  await clock.advance(MINUTE)
+  await failed.answer({ result: { stdout: '', stderr: 'boom', interrupted: false }, text: 'Exit code 2\nboom', isError: true })
+  await stopped.answer({ result: { stdout: '', stderr: '', interrupted: true }, text: 'Interrupted' })
+  await refused.answer({ deny: 'not allowed' })
+  expect(await rowsShown($)).toEqual(['◎ ✗ Tests · 1m · exit 2', '◎ ■ Build · 1m', '◎ ■ Make · 1m'])
+})
+
+test('a command sent to the background while it ran goes on as background work, from its start', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+
+  const { run } = waited(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const e2e = run($, 'tu-e2e', { command: 'task e2e', description: 'Run e2e' })
+
+  await clock.advance(2 * MINUTE)
+  await e2e.answer({
+    result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b7', backgroundedByUser: true, backgroundOutputPath: '/tmp/x/b7.output' },
+    text: 'Command was manually backgrounded by user with ID: b7. Output is being written to: /tmp/x/b7.output',
+  })
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run e2e · 2m'])
+  await clock.advance(MINUTE)
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run e2e · 3m'])
+})
+
+test('no row of its own for a command in the background, an agent\'s, a timer, or one a replaced load left', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+
+  const { run } = waited(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const timer = run($, 'tu-t', { command: 'sleep 120', description: 'Wait' })
+  const agents = run($, 'tu-a', { command: 'task e2e', description: 'Agent e2e', agentId: 'g1' })
+  const background = run($, 'tu-b', { command: 'task e2e', description: 'Background e2e', run_in_background: true })
+
+  await clock.advance(MINUTE)
+  expect(await rowsShown($)).toEqual([])
+  await timer.answer(OK)
+  await agents.answer(OK)
+  await background.answer(OK)
+
+  // A load replaced while a command ran: its row goes with the new start.
+  run($, 'tu-left', { command: 'task e2e', description: 'Run e2e' })
+  await clock.advance(MINUTE)
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run e2e · 1m'])
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(await rowsShown($)).toEqual([])
+})

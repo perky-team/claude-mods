@@ -60,12 +60,12 @@ async function durationsOf($: EngineInterface): Promise<Durations> {
 
 // Whether the work is new: work already followed, or whose end was already
 // shown, is not followed again.
-export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt' | 'alertedAt'>): Promise<boolean> {
+export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt' | 'alertedAt'>, startedAt?: number): Promise<boolean> {
   if ((await read($, settled)).includes(work.id)) {
     return false
   }
 
-  const now = await $.clock.now()
+  const now = startedAt ?? (await $.clock.now())
   const before = work.kind === 'command' ? usual(await durationsOf($), work.command) : null
   const entry: Watched = { ...work, startedAt: now, alertedAt: 0, ackedAt: 0, outputAt: 0, usualMs: before?.ms ?? null }
   let isNew = false
@@ -201,6 +201,64 @@ export async function finish($: EngineInterface, id: string, status: string, exi
   const row: Ended = { id, name: nameOf(work), ranMs: ran, ...outcome, at: now }
 
   await update($, ended, list => [...list.filter(e => e.id !== id), row])
+}
+
+// A command the main loop waits on gets a row once it has run this long: the
+// many short ones would only flicker.
+export const FOREGROUND_MS = 30 * 1000
+
+// A call of the main loop as `tool.call` gives it.
+export type ForegroundCall = { id: string; command: string; description: string }
+
+// The command still runs after half a minute: a row from its start.
+export async function followForeground($: EngineInterface, call: ForegroundCall, startedAt: number): Promise<void> {
+  await follow(
+    $,
+    { kind: 'command', id: call.id, label: labelOf(call.description) || labelOf(call.command), command: call.command, outputPath: null, foreground: true },
+    startedAt,
+  )
+}
+
+// The command the main loop waited on is answered: a row says how it ended.
+// One sent to the background (ctrl+b, its timeout) goes on as background work,
+// from the time it started.
+export async function endForeground($: EngineInterface, settings: Settings, call: ForegroundCall, answer: { result?: unknown; text?: string; isError?: boolean; deny?: string } | null): Promise<void> {
+  const work = (await read($, watched)).find(w => w.id === call.id)
+  const moved = answer?.result === undefined ? null : startedBy({ tool: 'Bash', input: { command: call.command, description: call.description }, result: answer.result, text: answer.text ?? '', toolUseId: call.id })
+
+  if (moved) {
+    await update($, watched, list => list.filter(w => w.id !== call.id))
+    await heard($, settings, { tool: 'Bash', input: { command: call.command, description: call.description }, result: answer!.result, text: answer!.text ?? '', toolUseId: call.id })
+
+    if (work) {
+      await update($, watched, list => list.map(w => (w.id === moved.id ? { ...w, startedAt: Math.min(w.startedAt, work.startedAt) } : w)))
+    }
+
+    return
+  }
+
+  if (!work) {
+    return
+  }
+
+  const record = typeof answer?.result === 'object' && answer.result !== null ? (answer.result as Record<string, unknown>) : {}
+  const exit = /exit code (\d+)/i.exec(answer?.text ?? '')
+
+  if (answer === null || answer.deny !== undefined || record.interrupted === true) {
+    await finish($, call.id, 'stopped')
+  } else if (answer.isError) {
+    await finish($, call.id, exit ? 'completed' : 'failed', exit ? Number(exit[1]) : null)
+  } else {
+    await finish($, call.id, 'completed')
+  }
+
+  $.clock.after(LINGER_MS, () => clearStale($))
+}
+
+// Rows of commands the main loop waited on, left by a load of the mod that
+// was replaced while they ran: no one is left to see them end.
+export async function dropForeground($: EngineInterface): Promise<void> {
+  await update($, watched, list => (list.some(w => w.foreground) ? list.filter(w => !w.foreground) : list))
 }
 
 // An id whose end was shown: a command whose call the transcript is read for
@@ -360,7 +418,8 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
   await findOutputPaths($, await read($, watched))
 
   const now = await $.clock.now()
-  const list = await read($, watched)
+  // A command the main loop waits on has its row and its time alone.
+  const list = (await read($, watched)).filter(w => !w.foreground)
 
   if (list.length === 0) {
     await clearStale($)
