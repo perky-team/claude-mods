@@ -5,10 +5,10 @@ import type { EngineInterface } from 'claude-code'
 
 import type { QuickItem } from '../types'
 import { noteOf, oneLine } from './logic'
-import { ownWords } from './language'
+import { ownWords, scriptOf } from './language'
 import { noteAsk } from './recent'
 import { loadSamples, readSamples, remember } from './samples'
-import { wordsFor } from './words'
+import { learnWords, wordsFor } from './words'
 
 export const QUICK_DEFAULT =
   "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
@@ -57,15 +57,6 @@ export const commandOf = (text: string): { command: string; args: string } | nul
 
   return found ? { command: found[1]!, args: found[2]! } : null
 }
-
-const SCRIPTS = { Latin: /\p{Script=Latin}/gu, Cyrillic: /\p{Script=Cyrillic}/gu, Greek: /\p{Script=Greek}/gu, Arabic: /\p{Script=Arabic}/gu, Hebrew: /\p{Script=Hebrew}/gu, Han: /\p{Script=Han}/gu, Kana: /[\p{Script=Hiragana}\p{Script=Katakana}]/gu, Hangul: /\p{Script=Hangul}/gu, Devanagari: /\p{Script=Devanagari}/gu, Thai: /\p{Script=Thai}/gu }
-
-// The alphabet most of a text is in: a change of it is a change of language,
-// told without asking a model.
-export const scriptOf = (text: string): string =>
-  Object.entries(SCRIPTS)
-    .map(([name, letters]) => [name, text.match(letters)?.length ?? 0] as const)
-    .reduce((most, next) => (next[1] > most[1] ? next : most), ['', 0] as readonly [string, number])[0]
 
 // The model names the language before it writes in it: asked for the texts
 // alone, it often kept to the language they came in.
@@ -233,6 +224,7 @@ export async function startQuick($: EngineInterface, option: unknown): Promise<v
 
   isHeard = await loadSamples($, text => !sent.has(text.trim()))
   $.clock.after(0, () => translate($))
+  $.clock.after(0, () => learnWords($))
 }
 
 // The person sent a message of their own.
@@ -245,6 +237,7 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
   isHeard = true
   sinceAsked += 1
   $.clock.after(0, () => translate($))
+  $.clock.after(0, () => learnWords($))
 }
 
 // Sends one of the menu's messages, or runs its command.

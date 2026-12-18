@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.7.0 - 2026-12-18
+
+### Changed
+
+- The rows' tooltips are in any language you write in, not only English, Russian or Ukrainian. A small model (Haiku) names the language of your latest messages and translates the English texts once; the translation is kept across sessions, and made again when the texts change. Until it is ready the words are English; a translation that fails leaves them as they were. The `language` option sets them as it sets the statuses.
+
 ## 1.6.1 - 2026-12-18
 
 ### Fixed

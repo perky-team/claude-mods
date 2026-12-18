@@ -1,5 +1,5 @@
 import type { Cache, Compaction, Limit, Snapshot } from '../types'
-import { WORDS } from './words'
+import { ENGLISH_WORDS } from './words'
 import type { Words } from './words'
 
 export type { Cache, Compaction }
@@ -83,14 +83,14 @@ export const isUnread = (snap: Snapshot): boolean =>
 export const isFaded = (snap: Snapshot, now: number): boolean => isStale(snap.limitsAt, now) || isUnread(snap)
 
 // The age of the limits, after their figure: " · read 6 min ago".
-export const formatAge = (limitsAt: number | null, now: number, words: Words = WORDS.en): string => {
+export const formatAge = (limitsAt: number | null, now: number, words: Words = ENGLISH_WORDS): string => {
   const said = limitsAt === null ? words.notRead : words.readAgo(Math.floor((now - limitsAt) / 60000))
 
   return ` · ${said}`
 }
 
 // The same as a line of a tooltip of its own: "Read 6 min ago".
-export const ageLine = (limitsAt: number | null, now: number, words: Words = WORDS.en): string => {
+export const ageLine = (limitsAt: number | null, now: number, words: Words = ENGLISH_WORDS): string => {
   const said = formatAge(limitsAt, now, words).slice(' · '.length)
 
   return said.charAt(0).toUpperCase() + said.slice(1)
@@ -261,7 +261,7 @@ export const paceColor = (pace: Pace): Level => {
 }
 
 // A span of time in words: "2h 10m", "3d 4h", "45m".
-export const formatSpan = (ms: number, { units }: Words = WORDS.en): string => {
+export const formatSpan = (ms: number, { units }: Words = ENGLISH_WORDS): string => {
   const minutes = Math.max(0, Math.round(ms / MINUTE_MS))
   const days = Math.floor(minutes / 1440)
   const hours = Math.floor((minutes % 1440) / 60)
@@ -276,7 +276,7 @@ export const formatSpan = (ms: number, { units }: Words = WORDS.en): string => {
 
 // What the pace badge means, for a pointer resting on it: the use against an
 // even spend over the window, and when the limit runs out at this rate.
-export const paceTitle = (name: string, limit: Limit | null, length: number, now: number, words: Words = WORDS.en): string | undefined => {
+export const paceTitle = (name: string, limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
   const pace = windowPace(limit, length, now)
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
 
@@ -310,7 +310,7 @@ export const paceTitle = (name: string, limit: Limit | null, length: number, now
 export const leftLevel = (share: number): Level => (share < 1 / 3 ? 'success' : share < 2 / 3 ? 'warning' : 'error')
 
 // What the time after the badge means, for a pointer resting on it.
-export const leftTitle = (name: string, limit: Limit | null, now: number, words: Words = WORDS.en): string | undefined => {
+export const leftTitle = (name: string, limit: Limit | null, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
 
   if (limit === null || Number.isNaN(resetsAt)) {
@@ -357,7 +357,7 @@ export const formatTokens = (n: number): string =>
 // compacted. Without the engine's breakdown, the share of the window alone.
 export type ContextFigures = { percent: number | null; fillShare?: number; mark?: number; title: string }
 
-export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined, words: Words = WORDS.en): ContextFigures => {
+export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined, words: Words = ENGLISH_WORDS): ContextFigures => {
   if (!compaction || compaction.window <= 0 || compaction.at <= 0) {
     return { percent: contextPercent, title: words.context(formatPercent(contextPercent)) }
   }
@@ -381,7 +381,7 @@ export const contextFigures = (contextPercent: number | null, compaction: Compac
 
 export const CACHE_GLYPH = '⛁'
 
-export const cacheTitle = (last: Cache | null, session: Cache, words: Words = WORDS.en): string => {
+export const cacheTitle = (last: Cache | null, session: Cache, words: Words = ENGLISH_WORDS): string => {
   const share = cacheShare(last)
   const whole = cacheShare(session)
 

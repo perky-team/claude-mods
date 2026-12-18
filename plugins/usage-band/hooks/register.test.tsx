@@ -3,7 +3,8 @@ import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
 import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
-import { WORDS } from './words'
+import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
+import { NAME_SYSTEM } from './speech'
 
 const BAND = {
   plugin: 'usage-band',
@@ -21,6 +22,32 @@ const BAND = {
 
 const fiveHourReset = new Date(2026, 10, 22, 18, 40).toISOString()
 const sevenDayReset = new Date(2026, 10, 25, 9, 0).toISOString()
+
+
+// The small model as the mod asks it about language: a language named by the
+// letters of the messages, and a translation that marks each text with its code.
+const marked = (code: string, text: string): string => `[${code}] ${text}`
+
+const speaks = (on: Parameters<typeof mock.clock>[0]) =>
+  on('model.complete', (_, e) => {
+    const system = String(e.system ?? '')
+    const prompt = String(e.prompt ?? '')
+    const answer = (text: string) => ({ value: { isAnswered: true, text, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) as never
+
+    if (system === NAME_SYSTEM) {
+      const cyrillic = prompt.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
+      const latin = prompt.match(/\p{Script=Latin}/gu)?.length ?? 0
+
+      return answer(JSON.stringify(cyrillic * 4 < latin ? { code: 'en', name: 'English' } : { code: 'ru', name: 'Russian' }))
+    }
+
+    const texts = JSON.parse(prompt) as Record<string, string>
+
+    return answer(JSON.stringify(Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, marked('ru', text)]))))
+  })
+
+// The words Russian gets from that translation.
+const russian = wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked('ru', text)])))
 
 test('a reset is written as local hours:minutes day.month', async () => {
   expect(formatReset(fiveHourReset)).toBe('18:40 22.11')
@@ -1230,7 +1257,9 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('agent.list', () => ({ value: [] }))
   on('session.usage', () => ({ value: { context: { window: 200000, percent: 42 }, rateLimits: [{ kind: 'five_hour', percentUsed: 30, resetsAt: new Date(now + 3 * 3600_000).toISOString() }] } }) as never)
+  speaks(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.advance(0)
 
   const tips = async (surface: 'desktop' | 'mobile' = 'desktop') => {
     const ui = await $.ui.mount({ ...BAND, surface })
@@ -1247,24 +1276,25 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
   }
 
   // Told by what another session kept, before a word is typed here.
-  const russian = await tips()
+  const shown = await tips()
 
-  for (const said of [WORDS.ru.about, WORDS.ru.done, '5-часовой лимит 31% · сброс', 'Темп: на 9% медленнее', 'Сброс через 3 ч 00 мин', WORDS.ru.leftColors, WORDS.ru.noCache, WORDS.ru.agents(0), WORDS.ru.commands(0)]) {
-    expect([said, russian.includes(said)]).toEqual([said, true])
+  for (const said of [russian.about, russian.done, `${russian.fiveHour} 31% · [ru] resets`, russian.under(9), `[ru] Resets in 3${russian.units.hour} 00${russian.units.minute}`, russian.leftColors, russian.noCache, russian.agents(0), russian.commands(0)]) {
+    expect([said, shown.includes(said)]).toEqual([said, true])
   }
 
   const phone = await tips('mobile')
 
-  expect(phone).toContain(WORDS.ru.howFull)
-  expect(phone).toContain(WORDS.ru.signs)
+  expect(phone).toContain(russian.howFull)
+  expect(phone).toContain(russian.signs)
   // What the colors mean is said once.
-  expect(phone.split(WORDS.ru.leftColors).length).toBe(2)
+  expect(phone.split(russian.leftColors).length).toBe(2)
 
   // The first message here outweighs what was kept; a command or a notice says nothing.
   await $.prompt.submit({ text: 'перейди на русский', origin: { kind: 'task-notification' }, wait: false } as never)
   expect(store.get('samples')).toEqual(['почини, пожалуйста, тест'])
   await $.prompt.submit({ text: 'fix the failing test', origin: { kind: 'composer' }, wait: false } as never)
-  expect(await tips()).toContain(WORDS.en.about)
+  await clock.advance(0)
+  expect(await tips()).toContain(ENGLISH.about)
   expect(store.get('samples')).toEqual(['fix the failing test'])
 })
 
@@ -1272,7 +1302,7 @@ test('the tooltips are whole in every language', () => {
   const now = Date.parse('2026-12-16T12:00:00Z')
   const limit = (percentUsed: number) => ({ percentUsed, resetsAt: new Date(now + 2 * 3600_000).toISOString() })
 
-  for (const words of Object.values(WORDS)) {
+  for (const words of [ENGLISH_WORDS, russian]) {
     const name = words.inText.fiveHour
     const said = [
       ...[0, 30, 60, 80, 100].map(used => paceTitle(name, limit(used), FIVE_HOURS_MS, now, words)),
@@ -1341,6 +1371,7 @@ const session = (on: Parameters<typeof mock.clock>[0]) => {
   on('agent.spawn', () => ({ model: 'haiku' }) as never)
   on('classic.PostToolUse', () => ({}))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  speaks(on)
 
   return state
 }
@@ -1427,8 +1458,8 @@ test('the figures at their limits', () => {
   expect(leftTitle('limit', null, now)).toBe(undefined)
   expect(leftTitle('limit', { percentUsed: 5, resetsAt: null } as never, now)).toBe(undefined)
   // A breakdown of no window or no point is none.
-  expect(contextFigures(30, { tokens: 5, at: 0, window: 10 }, WORDS.en)).toEqual({ percent: 30, title: 'Context 30%' })
-  expect(contextFigures(30, { tokens: 5, at: 5, window: 0 }, WORDS.en)).toEqual({ percent: 30, title: 'Context 30%' })
+  expect(contextFigures(30, { tokens: 5, at: 0, window: 10 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context 30%' })
+  expect(contextFigures(30, { tokens: 5, at: 5, window: 0 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context 30%' })
 })
 
 test('a count at work is blue, at rest grey; so is the mark of the turn', async ($, on) => {
@@ -1458,13 +1489,14 @@ test('a count at work is blue, at rest grey; so is the mark of the turn', async 
 })
 
 test('the language is told by the person\'s messages of the transcript, not by Claude\'s', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   session(on)
   on('session.messages', () => ({ value: [{ role: 'user', text: 'почини тест', toolUses: [] }, { role: 'assistant', text: 'I will fix the test right away', toolUses: [] }, { role: 'assistant', text: 'All of the tests pass now', toolUses: [] }] }) as never)
   await $.session.start(START_TERMINAL)
+  await clock.advance(0)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Svg' }))?.props.alt).toBe(WORDS.ru.about)
+  expect((await ui.find({ type: 'Svg' }))?.props.alt).toBe(russian.about)
   await ui.unmount()
 })

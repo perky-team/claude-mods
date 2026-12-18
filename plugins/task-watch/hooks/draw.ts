@@ -4,7 +4,7 @@
 import type { Ended, Watched } from '../types'
 import { formatShort, isService, nameOf, plain, progressOf } from './logic'
 import type { Progress } from './logic'
-import { WORDS } from './words'
+import { ENGLISH_WORDS } from './words'
 import type { Words } from './words'
 
 // The state a row is in: its mark and its color.
@@ -51,7 +51,7 @@ export const WARN_ONLY = '⚠'
 
 // What the row's figures mean, in words, for the pointer's tooltip: the row
 // itself has none of the mod's own.
-export const explain = (work: Watched, now: number, words: Words = WORDS.en): string[] => {
+export const explain = (work: Watched, now: number, words: Words = ENGLISH_WORDS): string[] => {
   const elapsed = now - work.startedAt
   const running = formatShort(elapsed)
   const lines: string[] = []
@@ -86,7 +86,7 @@ export const explain = (work: Watched, now: number, words: Words = WORDS.en): st
   return lines
 }
 
-export const rowOf = (work: Watched, now: number, words: Words = WORDS.en): Row => {
+export const rowOf = (work: Watched, now: number, words: Words = ENGLISH_WORDS): Row => {
   const elapsed = now - work.startedAt
   const service = isService(work)
   const progress = service ? null : progressOf(elapsed, work.usualMs)
@@ -107,7 +107,7 @@ export const rowOf = (work: Watched, now: number, words: Words = WORDS.en): Row 
   }
 }
 
-export const endedRowOf = (work: Ended, words: Words = WORDS.en): Row => {
+export const endedRowOf = (work: Ended, words: Words = ENGLISH_WORDS): Row => {
   const ran = formatShort(work.ranMs)
 
   return {
@@ -130,7 +130,7 @@ export const endedRowOf = (work: Ended, words: Words = WORDS.en): Row => {
 
 // The rows of the band: work still running in the order it started, then
 // work that ended a moment ago.
-export const rowsOf = (watched: readonly Watched[], ended: readonly Ended[], now: number, words: Words = WORDS.en): Row[] => [
+export const rowsOf = (watched: readonly Watched[], ended: readonly Ended[], now: number, words: Words = ENGLISH_WORDS): Row[] => [
   ...watched.map(work => rowOf(work, now, words)),
   ...ended.filter(work => !watched.some(w => w.id === work.id)).map(work => endedRowOf(work, words)),
 ]

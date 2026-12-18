@@ -30,7 +30,8 @@ import {
   tail,
 } from './logic'
 import { ownWords } from './language'
-import { WORDS, wordsFor } from './words'
+import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
+import { NAME_SYSTEM } from './speech'
 import { barRuns, endedRowOf, explain, rowOf, rowSvg } from './draw'
 import type { Facts } from './logic'
 
@@ -113,6 +114,38 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   last: 'compiling…',
   ...over,
 })
+
+
+// The small model as the mod asks it about language, apart from the watcher's
+// looks: a language named by the letters of the messages, and a translation
+// that marks each text with its code. Null for a look.
+const marked = (code: string, text: string): string => `[${code}] ${text}`
+
+const speech = (e: { system?: unknown; prompt?: unknown }): { value: never } | null => {
+  const system = String(e.system ?? '')
+  const prompt = String(e.prompt ?? '')
+  const answer = (text: string) => ({ value: { isAnswered: true, text, usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } as never })
+
+  if (system === NAME_SYSTEM) {
+    const cyrillic = prompt.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
+    const latin = prompt.match(/\p{Script=Latin}/gu)?.length ?? 0
+
+    return answer(JSON.stringify(cyrillic * 4 < latin ? { code: 'en', name: 'English' } : /[іїєґ]/i.test(prompt) ? { code: 'uk', name: 'Ukrainian' } : { code: 'ru', name: 'Russian' }))
+  }
+
+  const into = /^You translate the texts a plugin for Claude Code shows into (.+?)\./.exec(system)?.[1]
+
+  if (into) {
+    const code = /^(ru|russian|русский)$/i.test(into) ? 'ru' : /^(uk|ukrainian)$/i.test(into) ? 'uk' : into.toLowerCase()
+
+    return answer(JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(prompt) as Record<string, string>).map(([key, text]) => [key, marked(code, text)]))))
+  }
+
+  return null
+}
+
+// The words a language gets from that translation.
+const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
 
 test('the options are read with their defaults and floors', async () => {
   expect(readSettings({})).toEqual({
@@ -336,6 +369,12 @@ test('a background command is followed from its start to its end', async ($, on)
   on('fs.stat', () => ({ value: { kind: 'file', size: 20, mtimeMs: outputChangedAt, isLink: false } }))
   on('fs.read', () => ({ value: 'webpack: 60% building' }))
   on('model.complete', (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
     asked.push({ model: e.model, prompt: String(e.prompt), system: String(e.system) })
 
     return {
@@ -427,7 +466,7 @@ test('a background command is followed from its start to its end', async ($, on)
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const picture = String((await desktop.findAll({ type: 'Svg' }))[1]?.props.source)
   // The tooltip says what the figures mean, then the command and its output.
-  expect(picture.includes('<title>Идёт 5m; раньше занимало ~15m (прошло 33%), осталось около 10m\nСейчас: Compiling\n$ npm run build\nwebpack: 60% building</title>')).toBe(true)
+  expect(picture.includes(`<title>${wordsIn('ru').left('5m', '15m', 33, '10m')}\n${wordsIn('ru').now('Compiling')}\n$ npm run build\nwebpack: 60% building</title>`)).toBe(true)
   expect(picture.includes('>33%</text>')).toBe(true)
   expect((await desktop.find({ type: 'Text', text: /Build the app/ }))?.text).toBe('Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
   await desktop.unmount()
@@ -454,7 +493,7 @@ test('output that stopped changing wakes the main model whatever the watcher say
   // Written once at the start, never again.
   on('fs.stat', () => ({ value: { kind: 'file', size: 5, mtimeMs: START, isLink: false } }))
   on('fs.read', () => ({ value: 'start' }))
-  on('model.complete', () => ({
+  on('model.complete', (_, e) => speech(e) ?? ({
     value: {
       isAnswered: true,
       text: '{"statuses": {"b2": "Waiting for the server"}, "verdict": "ok", "reason": ""}',
@@ -504,7 +543,13 @@ const world = (on: On, command: string) => {
   const bash = backgroundBash(on, () => 'b9')
   on('fs.stat', () => ({ value: { kind: 'file', size: 60, mtimeMs: state.outputChangedAt, isLink: false } }))
   on('fs.read', () => ({ value: state.output }))
-  on('model.complete', () => {
+  on('model.complete', (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
     state.asked += 1
 
     return {
@@ -634,7 +679,7 @@ test('an agent that ended with background work of its own is not followed again'
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [{ id: 'a1', type: 'general-purpose', description: 'UX: event screen hub', status }] as never }))
   on('fs.stat', () => ({ value: null as never }))
-  on('model.complete', () => ({
+  on('model.complete', (_, e) => speech(e) ?? ({
     value: { isAnswered: true, text: '{"statuses": {"b9": ""}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } },
   }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -734,6 +779,12 @@ const many = (on: On, ids: Record<string, string>) => {
     return { value: (state.files[path]?.text ?? '').slice(offset, length === undefined ? undefined : offset + length) }
   })
   on('model.complete', async (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
     await state.whileAsked?.()
     state.calls.push({ prompt: String(e.prompt), maxTokens: e.maxTokens, timeoutMs: e.timeoutMs, system: String(e.system) })
 
@@ -1077,6 +1128,12 @@ test("an agent's tool calls and growing token count reach the watcher, words or 
     ] as never,
   }))
   on('model.complete', (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
     asked.push(String(e.prompt) + '\n#SYSTEM\n' + String(e.system))
 
     return { value: { isAnswered: true, text: '{"statuses": {"h1": "Editing the header"}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
@@ -1100,14 +1157,44 @@ test("an agent's tool calls and growing token count reach the watcher, words or 
   expect(asked.at(-1)).toContain('Last activity (its token count grew): 3m 0s ago')
 })
 
-test('the tooltip of the mark is in the language set, or that of the messages', () => {
-  expect(wordsFor('auto', [])).toBe(WORDS.en)
-  expect(wordsFor('auto', ['почини тест'])).toBe(WORDS.ru)
-  expect(wordsFor('auto', ['полагодь її'])).toBe(WORDS.uk)
-  // The one set wins over the messages, by its name or its code.
-  for (const [option, language] of [['English', 'en'], ['German', 'en'], ['Russian', 'ru'], ['русский', 'ru'], ['ru', 'ru'], ['Ukrainian', 'uk'], ['українська', 'uk'], ['uk', 'uk'], ['Rundi', 'en']] as const) {
-    expect([option, wordsFor(option, ['почини тест'])]).toEqual([option, WORDS[language]])
+test('the tooltip of the mark is in the language set, or that of the messages', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { bash } = many(on, { 'a.sh': 'c1' })
+  const about = async () => {
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    const alt = String((await ui.find({ type: 'Svg' }))?.props.alt)
+
+    await ui.unmount()
+
+    return alt
   }
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  expect(await about()).toBe(ENGLISH.about)
+  await $.prompt.submit({ text: 'почини, пожалуйста, этот тест', wait: false, origin: { kind: 'composer' } } as never)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsIn('ru').about)
+})
+
+test('the language set wins over that of the messages', { options: { language: 'German' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on, { samples: ['почини, пожалуйста, этот тест'] })
+
+  const { bash } = many(on, { 'a.sh': 'c1' })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await bash($, { command: 'a.sh', run_in_background: true })
+  await clock.advance(0)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect(String((await ui.find({ type: 'Svg' }))?.props.alt)).toBe(wordsIn('german').about)
+  await ui.unmount()
 })
 
 test('the tooltip of the mark is in the language kept from before, with no look taken yet', async ($, on) => {
@@ -1121,9 +1208,11 @@ test('the tooltip of the mark is in the language kept from before, with no look 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await bash($, { command: 'a.sh', run_in_background: true })
 
+  await clock.advance(0)
+
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect(String((await ui.find({ type: 'Svg' }))?.props.alt)).toContain('фоновые команды')
+  expect(String((await ui.find({ type: 'Svg' }))?.props.alt)).toBe(wordsIn('ru').about)
   await ui.unmount()
 })
 
@@ -1234,7 +1323,7 @@ test('a service the watcher warned of keeps the warning while its output stands 
 })
 
 test('the tooltips are whole in every language', () => {
-  for (const words of Object.values(WORDS)) {
+  for (const words of [ENGLISH_WORDS, wordsIn('ru')]) {
     const work = { ...facts().watched, usualMs: 10 * MINUTE, status: 'S' }
     const said = [
       ...explain(work, START + 5 * MINUTE, words),
@@ -1496,11 +1585,11 @@ test('a command run before shows its usual time at once, before any look', async
 })
 
 test('the tooltip gives the reason of a warning, in words where the row has a glyph', () => {
-  const wrong = (warn: string) => explain({ ...facts().watched, warn }, START + MINUTE, WORDS.en).join('\n')
+  const wrong = (warn: string) => explain({ ...facts().watched, warn }, START + MINUTE, ENGLISH_WORDS).join('\n')
 
-  expect(wrong('two suites fail')).toContain(WORDS.en.wrong('two suites fail'))
-  expect(wrong('⚠')).toContain(WORDS.en.wrong(WORDS.en.suspicious))
-  expect(wrong('⏸ 11m')).toContain(WORDS.en.wrong(WORDS.en.silent('11m')))
+  expect(wrong('two suites fail')).toContain(ENGLISH_WORDS.wrong('two suites fail'))
+  expect(wrong('⚠')).toContain(ENGLISH_WORDS.wrong(ENGLISH_WORDS.suspicious))
+  expect(wrong('⏸ 11m')).toContain(ENGLISH_WORDS.wrong(ENGLISH_WORDS.silent('11m')))
 })
 
 // A transcript the test writes row by row: what `$.session.messages` reads,
@@ -1553,6 +1642,12 @@ const quiet = (on: On) => {
     throw new Error('ENOENT')
   })
   on('model.complete', (_, e) => {
+    const own = speech(e)
+
+    if (own) {
+      return own
+    }
+
     asked.push(String(e.prompt))
 
     return { value: { isAnswered: true, text: '{"statuses": {}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }

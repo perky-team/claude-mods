@@ -1,8 +1,5 @@
-// The language a person writes in, told by their own latest messages without
-// asking a model. The same file in each mod of this marketplace.
-
-// The languages the mods have words in. Any other reads English.
-export type Language = 'en' | 'ru' | 'uk'
+// The person's own words, kept as samples of the language they write in, and
+// the alphabet they are in. The same file in each mod of this marketplace.
 
 const LETTERS = /\p{L}/gu
 const CYRILLIC = /\p{Script=Cyrillic}/gu
@@ -46,19 +43,22 @@ export const withSample = (samples: readonly string[], text: string): string[] =
   return own === '' ? [...samples] : [...samples, own].slice(-SAMPLES)
 }
 
-// One message's language. Names, commands and paths keep their Latin letters
-// in a Russian message, so a fifth of Cyrillic ones tells it.
-const oneLanguage = (text: string): Language =>
-  count(text, CYRILLIC) * 4 < Math.max(1, count(text, /\p{Script=Latin}/gu))
-    ? 'en'
-    : count(text, /[іїєґ]/gi) > count(text, /[ыэъё]/gi)
-      ? 'uk'
-      : 'ru'
-
-// The language most of the messages are in; of two that tie, the later one's.
-export const languageOf = (samples: readonly string[]): Language => {
-  const said = samples.map(oneLanguage)
-  const votes = (language: Language): number => said.filter(each => each === language).length
-
-  return said.reduceRight<Language | null>((most, each) => (most === null || votes(each) > votes(most) ? each : most), null) ?? 'en'
+const SCRIPTS = {
+  Latin: /\p{Script=Latin}/gu,
+  Cyrillic: /\p{Script=Cyrillic}/gu,
+  Greek: /\p{Script=Greek}/gu,
+  Arabic: /\p{Script=Arabic}/gu,
+  Hebrew: /\p{Script=Hebrew}/gu,
+  Han: /\p{Script=Han}/gu,
+  Kana: /[\p{Script=Hiragana}\p{Script=Katakana}]/gu,
+  Hangul: /\p{Script=Hangul}/gu,
+  Devanagari: /\p{Script=Devanagari}/gu,
+  Thai: /\p{Script=Thai}/gu,
 }
+
+// The alphabet most of a text is in: a change of it is a change of language,
+// told without asking a model.
+export const scriptOf = (text: string): string =>
+  Object.entries(SCRIPTS)
+    .map(([name, letters]) => [name, text.match(letters)?.length ?? 0] as const)
+    .reduce((most, next) => (next[1] > most[1] ? next : most), ['', 0] as readonly [string, number])[0]

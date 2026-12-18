@@ -1,6 +1,6 @@
 {
   "name": "task-watch",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "description": "Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong",
   "author": {
     "name": "perky-team"
@@ -30,7 +30,7 @@
     "language": {
       "type": "string",
       "title": "Status language",
-      "description": "The language the rows' statuses are written in: auto follows the language of your own messages in the session, or name one, such as English",
+      "description": "The language the rows' statuses and tooltips are written in: auto follows the language of your own messages in the session, or name one, such as English",
       "default": "auto"
     },
     "wake": {

@@ -1,6 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { buttonLabel, commandOf, parseButtons, quickItems, scriptOf, withWords } from './quick'
+import { buttonLabel, commandOf, parseButtons, quickItems, withWords } from './quick'
+import { scriptOf } from './language'
+import { NAME_SYSTEM } from './speech'
+import { ENGLISH, wordsOf } from './words'
 
 const BAND = {
   plugin: 'message-band',
@@ -29,6 +32,13 @@ const engine = (on: On, rows: string[] = []) => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('model.complete', async (_, e) => {
+    // The mod's own words follow the language by requests of their own.
+    const own = haiku(e)
+
+    if (own !== null) {
+      return { value: { isAnswered: true, text: own, usage: {} } } as never
+    }
+
     state.asked.push(e.prompt as string)
 
     const act = state.whileAsked
@@ -71,6 +81,35 @@ const engine = (on: On, rows: string[] = []) => {
 
 const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
 const DONE = { answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as const
+
+// The small model as the mods ask it about language: a language named by the
+// letters of the messages, and a translation that marks each text with its code.
+const marked = (code: string, text: string): string => `[${code}] ${text}`
+
+const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
+  const system = String(e.system ?? '')
+  const prompt = String(e.prompt ?? '')
+
+  if (system === NAME_SYSTEM) {
+    const cyrillic = prompt.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
+    const latin = prompt.match(/\p{Script=Latin}/gu)?.length ?? 0
+
+    return JSON.stringify(cyrillic * 4 < latin ? { code: 'en', name: 'English' } : /[іїєґ]/i.test(prompt) ? { code: 'uk', name: 'Ukrainian' } : { code: 'ru', name: 'Russian' })
+  }
+
+  const into = /^You translate the texts a plugin for Claude Code shows into (\w+)\./.exec(system)?.[1]
+
+  if (into) {
+    const code = into === 'Ukrainian' ? 'uk' : into === 'Russian' ? 'ru' : into.slice(0, 2).toLowerCase()
+
+    return JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(prompt) as Record<string, string>).map(([key, text]) => [key, marked(code, text)])))
+  }
+
+  return null
+}
+
+// The words a language gets from that translation.
+const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
 
 test('the option is a list of names and messages; a message may stand alone', async () => {
   expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
@@ -178,7 +217,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
   await ui.press({ key: 'quick-1' })
   expect(state.noted.length).toBe(1)
   expect(state.noted[0]).toContain('«статус кратко»')
-  expect(state.toasts).toEqual(['Отправлено: статус кратко'])
+  expect(state.toasts).toEqual([wordsIn('ru').sent('статус кратко')])
   // It stands in the row at once, before the turn ends.
   expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d · статус кратко$/ })).toBeTruthy()
   await step()
