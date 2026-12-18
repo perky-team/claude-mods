@@ -3,8 +3,8 @@ import type { Register } from 'claude-code'
 
 import { MARK_GLYPH, MARK, THEME, barRuns, markSvg, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
-import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, labelOf, notices, readSettings } from './logic'
-import { LINGER_MS, acknowledge, clearStale, finish, follow, look, resumed, syncAgents } from './watch'
+import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, notices, readSettings } from './logic'
+import { LINGER_MS, acknowledge, clearStale, finish, heard, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
 import { isTyped, loadSamples, readSamples, remember } from './samples'
 import { wordsFor } from './words'
 
@@ -26,14 +26,23 @@ export const register: Register = (on, options) => {
   let ticking: { cancel: () => void } | undefined
   let redrawing: { cancel: () => void } | undefined
 
+
   on('session.start', async ($, e, next) => {
     const result = await next(e)
 
     await loadSamples($)
+
+    // Calls made before the mod started are not new work; a reload keeps
+    // reading from where the last load left off.
+    await skipCalls($).catch(() => undefined)
+
     ticking?.cancel()
     ticking = $.clock.every(settings.intervalMs, () => look($, settings))
     redrawing?.cancel()
     redrawing = $.clock.every(TICK_MS, async () => {
+      // A long turn sends work to the background between its steps.
+      await readCalls($, settings)
+
       if ((await read($, watched)).length > 0 || (await read($, ended)).length > 0) {
         await clearStale($)
         await update($, tick, n => (n + 1) % 2880)
@@ -75,45 +84,27 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A command sent to the background is followed from the answer that says
+  // A command sent to the background is heard of from the answer that says
   // so, read after the call: a hook around a Bash call would keep it from
-  // being moved to the background (ctrl+b), so the mod only listens here.
+  // being moved to the background (ctrl+b), so the mod only listens. An
+  // organization's mod may keep PostToolUse from it: then the transcript tells.
   on('classic.PostToolUse', async ($, e, next) => {
-    const input = asRecord(e.tool_input)
-    const answer = asRecord(e.tool_response)
-
     // The main loop's own calls alone.
-    if (e.agent_id === undefined && e.tool_name === 'Bash') {
-      const command = asText(input.command)
-      const id = asText(answer.backgroundTaskId)
-
-      // No pacing timer of the session's.
-      if (id && !isTimer(command)) {
-        await follow($, {
-          kind: 'command',
-          id,
-          label: labelOf(asText(input.description)) || labelOf(command),
-          command,
-          outputPath: asText(answer.backgroundOutputPath) || null,
-          toolUseId: e.tool_use_id,
-        })
-        // The name the main model gave the work stands for a moment; then the
-        // watcher says in the person's language what is going on.
-        $.clock.after(FIRST_LOOK_MS, () => look($, settings))
-      }
-    }
-
-    // A stop that ran: one refused or failed reaches no PostToolUse.
-    if (e.agent_id === undefined && e.tool_name === 'TaskStop') {
-      const id = asText(input.task_id) || asText(input.shell_id)
-
-      if (id) {
-        await finish($, id, 'stopped')
-        $.clock.after(LINGER_MS, () => clearStale($))
-      }
+    if (e.agent_id === undefined) {
+      await heard($, settings, { tool: e.tool_name, input: asRecord(e.tool_input), result: e.tool_response, text: '', toolUseId: e.tool_use_id })
     }
 
     return next(e)
+  })
+
+  // Each request of the main loop comes after the answers of the calls before
+  // it, which the transcript then holds.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) {
+      await readCalls($, settings)
+    }
+
+    return yield* next(e)
   })
 
   // The engine's own word that a background task ended.
@@ -124,6 +115,9 @@ export const register: Register = (on, options) => {
     }
 
     if (e.origin.kind === 'task-notification') {
+      // Work that ends is known first, so its end has a row to show.
+      await readCalls($, settings)
+
       const done = notices(e.text)
 
       for (const notice of done) {
@@ -150,6 +144,7 @@ export const register: Register = (on, options) => {
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
 
+    await readCalls($, settings)
     await syncAgents($)
     $.clock.after(LINGER_MS, () => clearStale($))
 

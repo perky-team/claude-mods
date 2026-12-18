@@ -46,6 +46,57 @@ export const outputPathIn = (text: string): string | null => {
   return found?.[1] ? found[1].replace(/[.,;]+$/, '') : null
 }
 
+// One tool call of the main loop, as a PostToolUse or the transcript tells
+// of it once it is answered.
+export type Call = {
+  tool: string
+  input: Readonly<Record<string, unknown>>
+  // The tool's record; null where none was kept.
+  result: unknown
+  // The result as the model read it; '' where it was not given.
+  text: string
+  toolUseId: string
+}
+
+const recordOf = (value: unknown): Record<string, unknown> =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+
+const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
+
+// A Bash call's answer when it sent its command to the background, by the
+// model's wish or by a press of ctrl+b, names the task's id.
+const BACKGROUND_ID = /(?:running in background|manually backgrounded by user) with ID: (\S+?)[.,;]?(?:\s|$)/
+
+// The work a call sent to the background, or null: a Bash call whose answer
+// names a task, and no pacing timer of the session's.
+export const startedBy = (call: Call): Omit<Watched, 'startedAt' | 'alertedAt'> | null => {
+  if (call.tool !== 'Bash') {
+    return null
+  }
+
+  const record = recordOf(call.result)
+  const id = textOf(record.backgroundTaskId) || (BACKGROUND_ID.exec(call.text)?.[1] ?? '')
+  const command = textOf(call.input.command)
+
+  if (!id || isTimer(command)) {
+    return null
+  }
+
+  return {
+    kind: 'command',
+    id,
+    label: labelOf(textOf(call.input.description)) || labelOf(command),
+    command,
+    outputPath: textOf(record.backgroundOutputPath) || outputPathIn(call.text),
+    toolUseId: call.toolUseId,
+  }
+}
+
+// The task a stop that ran ended, or null. A stop refused or failed is no
+// answered call; its id is under either name the tool has had.
+export const stoppedBy = (call: Call): string | null =>
+  call.tool === 'TaskStop' ? textOf(call.input.task_id) || textOf(call.input.shell_id) || null : null
+
 export type Notice = { id: string; status: string; exitCode: number | null }
 
 // One notice's task, how it ended, and its exit code: the engine writes the
