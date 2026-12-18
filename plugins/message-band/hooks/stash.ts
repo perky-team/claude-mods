@@ -6,7 +6,7 @@ import type { Draft } from '../types'
 import { oneLine } from './logic'
 import { closePanel, togglePanel } from './panel'
 import { remember } from './samples'
-import { wordsFor } from './words'
+import { learnWords, wordsFor } from './words'
 
 const drafts = atom({ plugin: 'message-band', key: 'drafts' } as const, [])
 // Stands in the row for a moment after a draft is set aside: the text has left
@@ -205,6 +205,7 @@ async function keepFiles($: EngineInterface, attachments: readonly PromptSubmitA
 export async function stashSent($: EngineInterface, text: string, attachments: readonly PromptSubmitAttachment[]): Promise<string> {
   // A draft is the person's own words too.
   await remember($, text)
+  $.clock.after(0, () => learnWords($))
 
   const words = await wordsFor($)
   const { files, lost } = await keepFiles($, attachments)
@@ -311,6 +312,7 @@ async function actOnPress($: EngineInterface) {
     }
 
     await remember($, text)
+    $.clock.after(0, () => learnWords($))
     await tell($, `${(await wordsFor($)).saved}: ${oneLine(text, 80)}`)
 
     return

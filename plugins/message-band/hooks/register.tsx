@@ -9,7 +9,8 @@ import { buttonLabel, flushQuick, heardQuick, quickAnswered, quickCarried, readQ
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, draftOf, loadDrafts, pressStash, readDrafts, readNotice, restore, stashSent, wipe } from './stash'
 import { isTyped } from './samples'
-import { WORDS, readLanguage } from './words'
+import { wordsFor } from './words'
+import { readCode } from './speech'
 
 // Today's date: its change alone redraws the row between messages.
 const day = atom({ plugin: 'message-band', key: 'day' } as const, '')
@@ -162,12 +163,12 @@ export const register: Register = (on, options) => {
     // A button stands bare in the row, and on a ground of its own while what it
     // opens is open: a bare one draws no other mark.
     const bare = (isLit: boolean) => (isLit ? {} : { plain: true as const })
-    const language = await readLanguage($)
+    const language = await readCode($)
     let mark = <Text dimColor>{MARK_GLYPH}</Text>
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
-      const { about } = WORDS[language]
+      const { about } = await wordsFor($)
       const sign = markSvg(about)
 
       mark = <Svg source={sign.source} alt={about} isInteractive width={sign.width} height={sign.height} />

@@ -45,9 +45,8 @@ import {
 import { BLUE, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
-import { languageOf } from './language'
-import { isTyped, loadSamples, readSamples, remember } from './samples'
-import { WORDS } from './words'
+import { isTyped, loadSamples, remember } from './samples'
+import { learnWords, wordsFor } from './words'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
 // Moved every 30 seconds so the time left is redrawn in a quiet chat too.
@@ -180,6 +179,7 @@ export const register: Register = on => {
     await update($, snapshot, () => figures)
     await adopt($)
     await loadSamples($)
+    $.clock.after(0, () => learnWords($))
     ticking?.cancel()
     ticking = $.clock.every(30 * 1000, async () => {
       await countAgents($)
@@ -302,6 +302,7 @@ export const register: Register = on => {
     // What the person typed says their language.
     if (isTyped(e)) {
       await remember($, e.text)
+      $.clock.after(0, () => learnWords($))
     }
 
     return next(e)
@@ -344,7 +345,7 @@ export const register: Register = on => {
 
     const table = $.ui.resolve(e)
     const { Box, Button, Text } = table
-    const words = WORDS[languageOf(await readSamples($))]
+    const words = await wordsFor($)
     const now = await $.clock.now()
     const fiveHour = live(figures.fiveHour, now)
     const sevenDay = live(figures.sevenDay, now)

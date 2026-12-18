@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 - 2026-12-18
+
+### Changed
+
+- The tooltips, and the lines the mobile app opens, are in any language you write in, not only English, Russian or Ukrainian. A small model (Haiku) names the language of your latest messages and translates the English texts once; the translation is kept across sessions, and made again when the texts change. Until it is ready the words are English; a translation that fails leaves them as they were.
+
 ## 2.0.0 - 2026-12-16
 
 ### Removed

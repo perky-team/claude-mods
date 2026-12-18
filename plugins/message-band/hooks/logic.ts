@@ -1,5 +1,4 @@
 import type { Ask } from '../types'
-import type { Language } from './language'
 
 // How many messages are kept: the last, and the ones shown above it when open.
 export const KEPT = 3
@@ -181,9 +180,19 @@ export const dayOf = (at: number): string => {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`
 }
 
+// A language the runtime has dates in; a malformed code is none.
+const isKnownLocale = (code: string): boolean => {
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf([code]).length > 0
+  } catch {
+    return false
+  }
+}
+
 // A clock time, not an age: an age would change the row every minute. The month
-// is named in the person's language, or the computer's where the mod has none.
-export const whenOf = (at: number, now: number, language: Language): string => {
+// is named in the person's language (a BCP 47 code), or the computer's where
+// the runtime knows no such language.
+export const whenOf = (at: number, now: number, language: string): string => {
   const date = new Date(at)
   const time = `${two(date.getHours())}:${two(date.getMinutes())}`
 
@@ -192,7 +201,8 @@ export const whenOf = (at: number, now: number, language: Language): string => {
   }
 
   const isThisYear = date.getFullYear() === new Date(now).getFullYear()
-  const day = new Intl.DateTimeFormat(language === 'en' ? undefined : language, { day: 'numeric', month: 'short', ...(isThisYear ? {} : { year: 'numeric' }) }).format(date)
+  const locale = language !== 'en' && isKnownLocale(language) ? language : undefined
+  const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...(isThisYear ? {} : { year: 'numeric' }) }).format(date)
 
   return `${day.replace(/\.$/, '')}, ${time}`
 }

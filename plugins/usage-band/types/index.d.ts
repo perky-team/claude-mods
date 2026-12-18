@@ -20,6 +20,6 @@ export type Cache = { read: number; write: number; plain: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; explaining: boolean; cache: { last: Cache | null; session: Cache }; samples: string[] }
+    'usage-band': { snapshot: Snapshot | null; tick: number; agents: number; commands: string[]; explaining: boolean; cache: { last: Cache | null; session: Cache }; samples: string[]; speech: { code: string; table: Readonly<Record<string, string>> | null } }
   }
 }

@@ -1,7 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { WORDS } from './words'
+import { ENGLISH, wordsOf } from './words'
+import { NAME_SYSTEM } from './speech'
 import type { Draft } from '../types'
 import { draftLabel, draftOf, goneAfter, textOf, wholeOf } from './stash'
 import { askText, byteLength, noteOf, oneLine, plain, readBack, readLine, whenOf } from './logic'
@@ -86,6 +87,9 @@ test('a line longer than any part is passed over', async () => {
 test('the time today, the day before that', () => {
   expect(whenOf(new Date(2026, 11, 16, 9, 5).getTime(), NOW, 'en')).toBe('09:05')
   expect(whenOf(new Date(2026, 11, 15, 14, 32).getTime(), NOW, 'ru')).toBe('15 дек, 14:32')
+  expect(whenOf(new Date(2026, 11, 15, 14, 32).getTime(), NOW, 'es')).toBe('15 dic, 14:32')
+  // A code the runtime cannot read: the computer's own way.
+  expect(whenOf(new Date(2026, 11, 15, 14, 32).getTime(), NOW, 'xx-1')).toMatch(/15.*14:32/)
 })
 
 test('a message that ends in one backslash is a draft', () => {
@@ -152,11 +156,50 @@ test('the row: resumed, opened, and moved on by a new message', async ($, on) =>
   await ui.unmount()
 })
 
+// The small model as the mods ask it about language: a language named by the
+// letters of the messages, and a translation that marks each text with its code.
+const marked = (code: string, text: string): string => `[${code}] ${text}`
+
+const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
+  const system = String(e.system ?? '')
+  const prompt = String(e.prompt ?? '')
+
+  if (system === NAME_SYSTEM) {
+    const cyrillic = prompt.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
+    const latin = prompt.match(/\p{Script=Latin}/gu)?.length ?? 0
+
+    return JSON.stringify(cyrillic * 4 < latin ? { code: 'en', name: 'English' } : /[іїєґ]/i.test(prompt) ? { code: 'uk', name: 'Ukrainian' } : { code: 'ru', name: 'Russian' })
+  }
+
+  const into = /^You translate the texts a plugin for Claude Code shows into (\w+)\./.exec(system)?.[1]
+
+  if (into) {
+    const code = into === 'Ukrainian' ? 'uk' : into === 'Russian' ? 'ru' : into.slice(0, 2).toLowerCase()
+
+    return JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(prompt) as Record<string, string>).map(([key, text]) => [key, marked(code, text)])))
+  }
+
+  return null
+}
+
+// The words a language gets from that translation.
+const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
+
 // The engine's side: a prompt box, a store, a folder of files.
-const engine = (on: On) => {
+const engine = (on: On, speaks?: 'ru') => {
   const held = { box: '', takes: true, full: false, refuses: false, unreadable: false, gate: undefined as Promise<void> | undefined, isKept: false, transcript: '/none', id: 's1', store: new Map<string, unknown>(), files: new Map<string, string>(), toasts: [] as string[], entered: [] as string[] }
 
+  // A session of the person's wrote in Russian before.
+  if (speaks === 'ru') {
+    held.store.set('samples', ['почини, пожалуйста, тест'])
+  }
+
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('model.complete', (_, e) => {
+    const text = haiku(e)
+
+    return text === null ? { value: { isAnswered: false, reason: 'api-error' } as never } : { value: { isAnswered: true, text, usage: {} } as never }
+  })
   on('session.end', (_, e) => {
     held.id = held.isKept ? held.id : 's2'
 
@@ -242,9 +285,11 @@ const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 
 test('the button: sets aside, puts back, lists several, keeps what it cannot place', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const held = engine(on)
+  const held = engine(on, 'ru')
 
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   await $.prompt.submit(sent('первое'))
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -257,7 +302,7 @@ test('the button: sets aside, puts back, lists several, keeps what it cannot pla
   await ui.press({ key: 'stash' })
   expect(held.box).toBe('')
   expect(await label()).toBe('📁 1')
-  expect((await ui.find({ type: 'Text', text: /на потом/ }))?.text).toBe('✓ Сохранено на потом: черновик один')
+  expect((await ui.find({ type: 'Text', text: /Saved for later/ }))?.text).toBe(`✓ ${wordsIn('ru').saved}: черновик один`)
   expect((held.store.get('drafts/s1') as unknown[]).length).toBe(1)
 
   await ui.press({ key: 'stash' })
@@ -312,20 +357,22 @@ test('the button: sets aside, puts back, lists several, keeps what it cannot pla
 // for it: here one that cannot be read is told of, and the text is kept.
 test('the backslash: nothing reaches Claude, a backslash alone puts it back', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const held = engine(on)
+  const held = engine(on, 'ru')
 
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   await $.prompt.submit(sent('настоящее'))
 
   const dropped = await $.prompt.submit(sent('что тут \\', [{ type: 'image', id: 'gone' }]))
 
-  expect(dropped.drop).toBe('Сохранено на потом: что тут (не удалось сохранить вложений: 1)')
+  expect(dropped.drop).toBe(`${wordsIn('ru').saved}: что тут (${wordsIn('ru').lost(1)})`)
   expect(held.entered).toEqual(['настоящее'])
 
   // The row says so for a moment, then names the last message that was sent.
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Text', text: /Сохранено/ }))?.text).toBe('✓ Сохранено на потом: что тут (не удалось сохранить вложений: 1)')
+  expect((await ui.find({ type: 'Text', text: /Saved for later/ }))?.text).toBe(`✓ ${wordsIn('ru').saved}: что тут (${wordsIn('ru').lost(1)})`)
   expect(await ui.find({ type: 'Text', text: /настоящее/ })).toBe(undefined as never)
   await clock.advance(4100)
 
@@ -362,13 +409,15 @@ test('drafts outlive a restart and a /clear, in a new session without a message 
 })
 
 test('a store that takes nothing: the draft is kept for the session, and does not reach Claude', async ($, on) => {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
 
-  const held = engine(on)
+  const held = engine(on, 'ru')
 
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   held.full = true
-  expect((await $.prompt.submit(sent('важное \\'))).drop).toBe('Сохранено на потом: важное')
+  expect((await $.prompt.submit(sent('важное \\'))).drop).toBe(`${wordsIn('ru').saved}: важное`)
   expect(held.entered).toEqual([])
   expect(held.toasts.length).toBe(1)
 
@@ -391,11 +440,13 @@ test('a draft set aside just after a /clear is not lost to the ones carried over
 })
 
 test('a picture alone is told of in the language of the session', async ($, on) => {
-  mock.clock(on, { now: NOW })
-  engine(on)
+  const clock = mock.clock(on, { now: NOW })
+  engine(on, 'ru')
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   await $.prompt.submit(sent('почини'))
-  expect((await $.prompt.submit(sent('ok \\'))).drop).toBe('Сохранено на потом: ok')
+  expect((await $.prompt.submit(sent('ok \\'))).drop).toBe(`${wordsIn('ru').saved}: ok`)
 })
 
 test('two presses at once put back one draft, once', async ($, on) => {
@@ -621,8 +672,10 @@ test('a start again: the list is closed; the last message stays, unless it is an
 test('two notices in a row: the second has its own four seconds', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
 
-  engine(on)
+  engine(on, 'ru')
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   await $.prompt.submit(sent('раз \\'))
   await clock.advance(3000)
   await $.prompt.submit(sent('два \\'))
@@ -630,9 +683,9 @@ test('two notices in a row: the second has its own four seconds', async ($, on) 
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect(await ui.find({ type: 'Text', text: /Сохранено на потом: два/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: new RegExp(`${wordsIn('ru').saved.replace(/[[\]]/g, '\\$&')}: два`) })).toBeTruthy()
   await clock.advance(2100)
-  expect(await ui.find({ type: 'Text', text: /Сохранено/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Saved for later/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -678,7 +731,7 @@ test('a draft in the list is one button, its label cut to the row', () => {
 })
 
 test('the mark tells in a tooltip what the row is, in the language of the messages', async ($, on) => {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
   engine(on)
   await $.session.start(START)
 
@@ -694,7 +747,9 @@ test('the mark tells in a tooltip what the row is, in the language of the messag
 
   expect(await tip()).toBe('message-band: your last message, drafts and quick messages')
   await $.prompt.submit(sent('почини тест'))
-  expect(await tip()).toBe('message-band: ваше последнее сообщение, черновики и быстрые сообщения')
+  // The small model names the language and puts the words into it.
+  await clock.advance(0)
+  expect(await tip()).toBe(wordsIn('ru').about)
   await ui.unmount()
 })
 
@@ -791,7 +846,7 @@ test('a /clear whose new record is not written leaves the old one on the disk', 
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   await clock.advance(2000)
   expect((held.store.get('drafts/s1') as { text: string }[]).map(draft => draft.text)).toEqual(['важное'])
-  expect(held.toasts).toEqual([WORDS.ru.notKept])
+  expect(held.toasts).toEqual([wordsIn('ru').notKept])
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
@@ -799,13 +854,14 @@ test('a /clear whose new record is not written leaves the old one on the disk', 
   await ui.unmount()
 })
 
-test('what the mod says is whole in every language', () => {
-  const said = (words: (typeof WORDS)['en']) => Object.values(words).map(each => (typeof each === 'string' ? each : (each as (value: never) => string)('XYZ' as never)))
+test('what the mod says has a word for each thing, and fills in what it names', () => {
+  const english = wordsOf(ENGLISH)
 
-  for (const words of Object.values(WORDS)) {
-    expect(Object.keys(words)).toEqual(Object.keys(WORDS.en))
-    said(words).forEach((text, i) => expect([text, text.includes('XYZ')]).toEqual([text, said(WORDS.en)[i]!.includes('XYZ')]))
-  }
+  expect(english.lost(2)).toBe('attachments that could not be kept: 2')
+  expect(english.willRun('/compact')).toBe('/compact will run when this turn ends')
+  expect(wordsIn('ru').notSent('no')).toBe('[ru] Not sent: no')
+  // A table that lacks a text says it in English.
+  expect(wordsOf({}).saved).toBe('Saved for later')
 })
 
 test('a message of blocks: its texts and its picture, nothing else of it', () => {
@@ -874,11 +930,13 @@ test('a picture of several parts is put together; one that cannot be read is tol
 })
 
 test('a draft the box does not take stays, with what stood in the box', async ($, on) => {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
 
-  const held = engine(on)
+  const held = engine(on, 'ru')
 
   await $.session.start(START)
+  // The words are put into the language of the messages.
+  await clock.advance(0)
   await $.prompt.submit(sent('отложено \\'))
   await $.prompt.submit(sent('ещё одно \\'))
 
@@ -891,7 +949,7 @@ test('a draft the box does not take stays, with what stood in the box', async ($
   const [first] = held.store.get('drafts/s1') as Draft[]
 
   await ui.press({ key: `restore-${first!.id}` })
-  expect(held.toasts).toEqual([WORDS.ru.notPutBack('refused')])
+  expect(held.toasts).toEqual([wordsIn('ru').notPutBack('refused')])
   expect(held.box).toBe('печатаю')
   expect((held.store.get('drafts/s1') as Draft[]).map(draft => draft.text)).toEqual(['отложено', 'ещё одно'])
   await ui.unmount()
@@ -913,7 +971,7 @@ test('a broken record among the drafts is passed over', async ($, on) => {
 })
 
 test('the language: kept by another session until a message here, told by the person\'s own words alone', async ($, on) => {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
 
   const held = engine(on)
   const about = async () => {
@@ -927,23 +985,28 @@ test('the language: kept by another session until a message here, told by the pe
 
   held.store.set('samples', ['почини, пожалуйста', 5, 'и ещё один тест'])
   await $.session.start(START)
-  expect(await about()).toBe(WORDS.ru.about)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsIn('ru').about)
   // Nothing to tell a language by, or not the person's: it stays.
   await $.prompt.submit(sent('ok'))
   await $.prompt.submit({ text: 'please run the failing tests', wait: false, origin: { kind: 'plugin', name: 'other', asUser: true } } as never)
-  expect(await about()).toBe(WORDS.ru.about)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsIn('ru').about)
   expect(held.store.get('samples')).toEqual(['почини, пожалуйста', 5, 'и ещё один тест'])
   // One message outweighs both of the other session.
   await $.prompt.submit({ text: 'please run the failing tests', wait: false, origin: { kind: 'sdk' } } as never)
-  expect(await about()).toBe(WORDS.en.about)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsOf(ENGLISH).about)
   expect(held.store.get('samples')).toEqual(['please run the failing tests'])
   // A start again changes nothing.
   await $.session.start(START)
-  expect(await about()).toBe(WORDS.en.about)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsOf(ENGLISH).about)
   // A draft is the person's own words too.
   await $.prompt.submit(sent('почини сначала тест \\'))
   await $.prompt.submit(sent('потом почини сборку \\'))
-  expect(await about()).toBe(WORDS.ru.about)
+  await clock.advance(0)
+  expect(await about()).toBe(wordsIn('ru').about)
 })
 
 test('a message another mod sends as the person\'s stands in the row', async ($, on) => {

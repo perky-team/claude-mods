@@ -1,7 +1,7 @@
 // The same file in each mod of this marketplace, as `language.ts` is.
 import { expect, test } from 'claude-code/testing'
 
-import { languageOf, ownWords, withSample } from './language'
+import { ownWords, scriptOf, withSample } from './language'
 
 test('a message leaves its own words: no wrapper, comment, quote, code or link', () => {
   expect(ownWords('<artifact-view-context artifact="7"> {"mode":"board"} </artifact-view-context> сделай кнопку крупнее')).toBe('сделай кнопку крупнее')
@@ -26,19 +26,9 @@ test('a sample is the start of a message, the latest five are kept', () => {
   expect(withSample(['1'], 'да')).toEqual(['1'])
 })
 
-test('the language most of the latest messages are in, the later of two that tie', () => {
-  expect(languageOf([])).toBe('en')
-  expect(languageOf(['fix the failing test'])).toBe('en')
-  expect(languageOf(['почини тест'])).toBe('ru')
-  expect(languageOf(['полагодь її, будь ласка'])).toBe('uk')
-  // Names and commands keep their Latin letters.
-  expect(languageOf(['запусти npm run build --watch'])).toBe('ru')
-  expect(languageOf(['rename the "Имя" column to name please'])).toBe('en')
-  // A language the mods have no words in.
-  expect(languageOf(['bitte behebe den Test'])).toBe('en')
-  expect(languageOf(['请修复构建'])).toBe('en')
-  // One pasted message does not turn it; a second one of two does.
-  expect(languageOf(['почини тест', 'ещё вот это', 'the build has failed'])).toBe('ru')
-  expect(languageOf(['почини тест', 'the build has failed'])).toBe('en')
-  expect(languageOf(['the build has failed', 'почини тест'])).toBe('ru')
+test('the alphabet most of a text is in', () => {
+  expect(scriptOf('fix the failing test')).toBe('Latin')
+  expect(scriptOf('почини, пожалуйста, сборку: npm run build')).toBe('Cyrillic')
+  expect(scriptOf('请修复构建')).toBe('Han')
+  expect(scriptOf('123')).toBe('')
 })

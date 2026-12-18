@@ -5,8 +5,8 @@ import { MARK_GLYPH, MARK, THEME, barRuns, markSvg, rowSvg, rowsOf } from './dra
 import type { Row } from './draw'
 import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, notices, readSettings } from './logic'
 import { LINGER_MS, acknowledge, clearStale, finish, heard, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
-import { isTyped, loadSamples, readSamples, remember } from './samples'
-import { wordsFor } from './words'
+import { isTyped, loadSamples, remember } from './samples'
+import { learnWords, wordsFor } from './words'
 
 // The same values `watch.ts` writes: an atom is named where it is read.
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
@@ -31,6 +31,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
 
     await loadSamples($)
+    $.clock.after(0, () => learnWords($, settings.language))
 
     // Calls made before the mod started are not new work; a reload keeps
     // reading from where the last load left off.
@@ -112,6 +113,7 @@ export const register: Register = (on, options) => {
     // What the person typed says their language.
     if (isTyped(e)) {
       await remember($, e.text)
+      $.clock.after(0, () => learnWords($, settings.language))
     }
 
     if (e.origin.kind === 'task-notification') {
@@ -165,7 +167,7 @@ export const register: Register = (on, options) => {
 
     const table = $.ui.resolve(e)
     const { Box, Text } = table
-    const said = wordsFor(settings.language, await readSamples($))
+    const said = await wordsFor($)
     const rows = rowsOf(running, recent, await $.clock.now(), said)
     // The words after the mark and the bar: the name, the time, what it does,
     // and why it looks wrong.
