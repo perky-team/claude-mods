@@ -61,6 +61,6 @@ declare module 'claude-code' {
   }
 
   interface PluginState {
-    'task-watch': { watched: Watched[]; ended: Ended[]; samples: string[]; tick: number; settled: string[] }
+    'task-watch': { watched: Watched[]; ended: Ended[]; samples: string[]; tick: number; settled: string[]; cursor: string }
   }
 }

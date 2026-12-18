@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.6.1 - 2026-12-18
+
+### Fixed
+
+- Background commands get their rows where an organization's security mod keeps PostToolUse from the mods a person installs, as in Team and Enterprise organizations. The mod now also reads the commands from the session's transcript: after each step of Claude's, at the end of a turn and every 30 seconds, so a row may come a few seconds late there. A stop that ran ends its row the same way.
+
 ## 1.6.0 - 2026-12-16
 
 ### Added

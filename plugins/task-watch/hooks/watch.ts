@@ -29,8 +29,11 @@ import {
   wakeText,
   withRun,
   WATCHER_TIMEOUT_MS,
+  FIRST_LOOK_MS,
+  startedBy,
+  stoppedBy,
 } from './logic'
-import type { Durations, Facts, Settings } from './logic'
+import type { Call, Durations, Facts, Settings } from './logic'
 import { readSamples } from './samples'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
@@ -39,6 +42,9 @@ const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
 // its own still lists as waiting, which is not work at hand: it is followed
 // again only when a turn of its own starts.
 const settled = atom({ plugin: 'task-watch', key: 'settled' } as const, [])
+// The last row of the main transcript read for calls, with none in flight at
+// or before it; '' until the first read sets it.
+const cursor = atom({ plugin: 'task-watch', key: 'cursor' } as const, '')
 
 const DURATIONS = 'durations'
 // How much of an output's end is read: a log may be of any size.
@@ -52,12 +58,120 @@ async function durationsOf($: EngineInterface): Promise<Durations> {
   return typeof stored === 'object' && stored !== null ? (stored as Durations) : {}
 }
 
-export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt' | 'alertedAt'>): Promise<void> {
+// Whether the work is new: work already followed, or whose end was already
+// shown, is not followed again.
+export async function follow($: EngineInterface, work: Omit<Watched, 'startedAt' | 'alertedAt'>): Promise<boolean> {
+  if ((await read($, settled)).includes(work.id)) {
+    return false
+  }
+
   const now = await $.clock.now()
   const before = work.kind === 'command' ? usual(await durationsOf($), work.command) : null
   const entry: Watched = { ...work, startedAt: now, alertedAt: 0, ackedAt: 0, outputAt: 0, usualMs: before?.ms ?? null }
+  let isNew = false
 
-  await update($, watched, list => (list.some(w => w.id === entry.id) ? list : [...list, entry]))
+  await update($, watched, list => {
+    isNew = !list.some(w => w.id === entry.id)
+
+    return isNew ? [...list, entry] : list
+  })
+
+  return isNew
+}
+
+// How many rows the first read of the transcript takes; later reads go on from
+// the cursor.
+const FIRST_READ = 20
+
+// The main loop's answered calls the transcript gained since the last read.
+// Where a mod of the organization keeps PostToolUse from this one, these are
+// how it hears of work sent to the background. A call still in flight holds
+// the cursor before its row, so its answer is read the next time.
+export async function newCalls($: EngineInterface): Promise<Call[]> {
+  const from = await read($, cursor)
+  let rows = await $.session.messages(from ? { after: from } : { last: FIRST_READ })
+
+  // The row read on from is gone (a compaction): the newest rows instead.
+  if ('deny' in rows) {
+    rows = await $.session.messages({ last: FIRST_READ })
+  }
+
+  if ('deny' in rows || !Array.isArray(rows)) {
+    return []
+  }
+
+  const calls: Call[] = []
+  let next = from
+  let isHeld = false
+
+  for (const row of rows) {
+    for (const use of row.toolUses ?? []) {
+      if (use.text === undefined && use.result === undefined) {
+        isHeld = true
+      } else if (!use.isError) {
+        calls.push({ tool: use.tool, input: use.input ?? {}, result: use.result ?? null, text: use.text ?? '', toolUseId: use.tool_use_id })
+      }
+    }
+
+    if (!isHeld && row.uuid) {
+      next = row.uuid
+    }
+  }
+
+  if (next !== from) {
+    await update($, cursor, () => next)
+  }
+
+  return calls
+}
+
+// What a call of the main loop says of background work: a command sent
+// there, which the watcher first looks at a moment later, or a stop that ran.
+export async function heard($: EngineInterface, settings: Settings, call: Call): Promise<void> {
+  const work = startedBy(call)
+
+  // The name the main model gave the work stands for a moment; then the
+  // watcher says in the person's language what is going on.
+  if (work && (await follow($, work))) {
+    $.clock.after(FIRST_LOOK_MS, () => look($, settings))
+  }
+
+  const stopped = stoppedBy(call)
+
+  if (stopped) {
+    await finish($, stopped, 'stopped')
+    $.clock.after(LINGER_MS, () => clearStale($))
+  }
+}
+
+// The calls the transcript gained: the way to hear of them where PostToolUse
+// does not reach the mod.
+export async function readCalls($: EngineInterface, settings: Settings): Promise<void> {
+  let calls: Call[]
+
+  try {
+    calls = await newCalls($)
+  } catch {
+    // A host with no transcript to read: PostToolUse alone tells.
+    return
+  }
+
+  for (const call of calls) {
+    await heard($, settings, call)
+  }
+}
+
+// The transcript as it stands is read: what is in it already is no new work.
+// A reload goes on from the cursor the session keeps.
+export async function skipCalls($: EngineInterface): Promise<void> {
+  if (await read($, cursor)) {
+    return
+  }
+
+  const rows = await $.session.messages({ last: 1 })
+  const last = 'deny' in rows || !Array.isArray(rows) ? undefined : rows.at(-1)?.uuid
+
+  await update($, cursor, () => last ?? '')
 }
 
 // The work has ended: a good run goes on record, and its row says for a
@@ -89,8 +203,8 @@ export async function finish($: EngineInterface, id: string, status: string, exi
   await update($, ended, list => [...list.filter(e => e.id !== id), row])
 }
 
-// An id whose end was shown. Commands' ids land here too, which costs nothing:
-// only agents are looked up in it.
+// An id whose end was shown: a command whose call the transcript is read for
+// after its end, or an agent still listed as waiting, is not new work.
 async function settle($: EngineInterface, id: string): Promise<void> {
   await update($, settled, list => (list.at(-1) === id ? list : [...list.filter(known => known !== id), id].slice(-200)))
 }

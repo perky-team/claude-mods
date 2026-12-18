@@ -25,6 +25,8 @@ import {
   withRun,
   labelOf,
   plain,
+  startedBy,
+  stoppedBy,
   tail,
 } from './logic'
 import { ownWords } from './language'
@@ -328,7 +330,9 @@ test('a background command is followed from its start to its end', async ($, on)
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
-  const bash = backgroundBash(on, command => (command === 'sleep 290' ? 't1' : 'b1'))
+  let runs = 0
+  // Each run is a task of its own, as the engine numbers them.
+  const bash = backgroundBash(on, command => (command === 'sleep 290' ? 't1' : `b${++runs}`))
   on('fs.stat', () => ({ value: { kind: 'file', size: 20, mtimeMs: outputChangedAt, isLink: false } }))
   on('fs.read', () => ({ value: 'webpack: 60% building' }))
   on('model.complete', (_, e) => {
@@ -412,7 +416,7 @@ test('a background command is followed from its start to its end', async ($, on)
   // A second run has the first one's 15 minutes to go by: a bar, the usual
   // time and the time left.
   await bash($, { command: 'npm run build', description: 'Build the app', run_in_background: true })
-  reply = '{"statuses": {"b1": "Compiling"}, "verdict": "ok", "reason": ""}'
+  reply = '{"statuses": {"b2": "Compiling"}, "verdict": "ok", "reason": ""}'
   outputChangedAt = await clock.now()
   await clock.advance(5 * MINUTE)
   outputChangedAt = await clock.now()
@@ -430,7 +434,7 @@ test('a background command is followed from its start to its end', async ($, on)
 
   // It fails: the mark and the exit code say so.
   await $.prompt.submit({
-    text: '<task-notification>\n<task-id>b1</task-id>\n<status>failed</status>\n<summary>Background command "Build the app" failed (exit code 2)</summary>\n</task-notification>',
+    text: '<task-notification>\n<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "Build the app" failed (exit code 2)</summary>\n</task-notification>',
     origin: { kind: 'task-notification' },
     wait: false,
   })
@@ -1497,4 +1501,245 @@ test('the tooltip gives the reason of a warning, in words where the row has a gl
   expect(wrong('two suites fail')).toContain(WORDS.en.wrong('two suites fail'))
   expect(wrong('⚠')).toContain(WORDS.en.wrong(WORDS.en.suspicious))
   expect(wrong('⏸ 11m')).toContain(WORDS.en.wrong(WORDS.en.silent('11m')))
+})
+
+// A transcript the test writes row by row: what `$.session.messages` reads,
+// from the newest rows or on from one of them.
+type Use = { tool_use_id: string; tool: string; input: Record<string, unknown>; result?: unknown; text?: string; isError?: true }
+
+const transcript = (on: On) => {
+  const rows: { uuid: string; role: 'user' | 'assistant'; text: string; toolUses: Use[] }[] = []
+  const state = { reads: [] as string[], isGone: false }
+
+  on('session.messages', (_, e) => {
+    const args = e as { agentId?: string; last?: number; after?: string }
+
+    if (args.agentId !== undefined) {
+      return { value: [] as never }
+    }
+
+    // The language's read of the newest 200 is the mod's other business.
+    if (args.last !== 200) {
+      state.reads.push(args.after !== undefined ? `after ${args.after}` : `last ${args.last}`)
+    }
+
+    if (args.after !== undefined) {
+      const at = rows.findIndex(row => row.uuid === args.after)
+
+      return { value: (at < 0 || state.isGone ? { deny: 'gone' } : rows.slice(at + 1)) as never }
+    }
+
+    return { value: rows.slice(-(args.last ?? rows.length)) as never }
+  })
+
+  const add = (...uses: Use[]): Use[] => {
+    rows.push({ uuid: `r${rows.length + 1}`, role: 'assistant', text: '', toolUses: uses })
+
+    return uses
+  }
+
+  return { rows, state, add }
+}
+
+// Where the organization's mod keeps PostToolUse from the mod: no
+// classic.PostToolUse ever reaches it, and the engine answers each call.
+const quiet = (on: On) => {
+  const asked: string[] = []
+
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__task-watch__${e.name}` } }))
+  on('agent.list', () => ({ value: [] }))
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('model.complete', (_, e) => {
+    asked.push(String(e.prompt))
+
+    return { value: { isAnswered: true, text: '{"statuses": {}, "verdict": "ok", "reason": ""}', usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+
+  return asked
+}
+
+const bashUse = (id: string, command: string, more: Partial<Use> = {}): Use => ({
+  tool_use_id: `tu-${id}`,
+  tool: 'Bash',
+  input: { command, description: `Run ${command}`, run_in_background: true },
+  result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id, backgroundOutputPath: `/tmp/x/${id}.output` },
+  text: `Command running in background with ID: ${id}. Output is being written to: /tmp/x/${id}.output`,
+  ...more,
+})
+
+const turnEnds = ($: Engine) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't', reason: 'answer' })
+
+test('with no PostToolUse, commands are found in the transcript; what it held before the start is not new', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add, state } = transcript(on)
+  const asked = quiet(on)
+
+  // A command of an earlier part of the conversation, long since ended.
+  add(bashUse('old', 'npm run old'))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(state.reads).toEqual(['last 1'])
+
+  // A call still running holds the read before its row; its answer is read the next time.
+  const [running] = add({ ...bashUse('b1', 'npm run build'), result: undefined, text: undefined })
+  await turnEnds($)
+  expect(await rowsShown($)).toEqual([])
+
+  Object.assign(running!, bashUse('b1', 'npm run build'))
+  await turnEnds($)
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run npm run build · 0s'])
+  expect(state.reads.slice(1)).toEqual(['after r1', 'after r1'])
+
+  // Read again, nothing new: one row still, and the first look comes once.
+  await turnEnds($)
+  await clock.advance(21 * 1000)
+  expect(await rowsShown($)).toHaveLength(1)
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('Run npm run build')
+})
+
+test('the transcript tells of ctrl+b by its words alone, and of stops that ran; timers and failed calls are no work', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add } = transcript(on)
+
+  quiet(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // Headless, the record may be kept without its id: the words name it.
+  add(
+    bashUse('m1', 'make all', { result: null, text: 'Command was manually backgrounded by user with ID: m1. Output is being written to: /tmp/x/m1.output' }),
+    bashUse('s1', 'sleep 30'),
+    bashUse('e1', 'npm run gone', { isError: true }),
+  )
+  // A long turn: the half-minute redraw reads on between its steps.
+  await clock.advance(30 * 1000)
+  expect((await rowsShown($)).map(r => r.split(' · ')[0])).toEqual(['◎ ▸ Run make all'])
+
+  // A stop refused leaves the work; one that ran ends it.
+  add({ tool_use_id: 'st1', tool: 'TaskStop', input: { task_id: 'm1' }, text: 'denied', isError: true })
+  await turnEnds($)
+  expect(await rowsShown($)).toEqual([expect.stringMatching(/^◎ ▸ Run make all/)])
+  add({ tool_use_id: 'st2', tool: 'TaskStop', input: { task_id: 'm1' }, result: { message: 'stopped' }, text: 'Stopped m1' })
+  await turnEnds($)
+  expect((await rowsShown($))[0]).toMatch(/^◎ ■ Run make all/)
+})
+
+test('a command that ends before the transcript is read has its end shown, and is not followed again', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add, state } = transcript(on)
+
+  quiet(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  add(bashUse('q1', 'npm test'))
+  await $.prompt.submit({
+    text: '<task-notification>\n<task-id>q1</task-id>\n<status>completed</status>\n</task-notification>',
+    origin: { kind: 'task-notification' },
+    wait: false,
+  })
+  expect((await rowsShown($))[0]).toMatch(/^◎ ✓ Run npm test/)
+
+  // The row goes a minute later; a compaction drops the row read from, and
+  // the newest rows read again bring no work that ended back.
+  await clock.advance(2 * 60 * 1000)
+  state.isGone = true
+  await turnEnds($)
+  expect(state.reads.at(-1)).toBe('last 20')
+  expect(await rowsShown($)).toEqual([])
+})
+
+test('a command heard of by PostToolUse and read in the transcript is one piece of work', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add } = transcript(on)
+  const asked = quiet(on)
+
+  on('classic.PostToolUse', () => ({}))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const [use] = add(bashUse('d1', 'npm run e2e'))
+
+  await $.classic.PostToolUse({
+    hook_event_name: 'PostToolUse',
+    session_id: 's',
+    transcript_path: '/t',
+    cwd: '/',
+    tool_name: 'Bash',
+    tool_input: use!.input,
+    tool_response: use!.result,
+    tool_use_id: use!.tool_use_id,
+  } as never)
+  await clock.advance(5000)
+  await turnEnds($)
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run npm run e2e · 5s'])
+  await clock.advance(20 * 1000)
+  expect(asked).toHaveLength(1)
+})
+
+test('a call sent to the background: told by its record or its words, and a stop by either name', () => {
+  const call = (tool: string, input: Record<string, unknown>, result: unknown, text = '') => ({ tool, input, result, text, toolUseId: 'tu' })
+
+  expect(startedBy(call('Bash', { command: 'npm run build', description: 'Build' }, { backgroundTaskId: 'b1', backgroundOutputPath: '/o/b1' }))).toEqual({
+    kind: 'command',
+    id: 'b1',
+    label: 'Build',
+    command: 'npm run build',
+    outputPath: '/o/b1',
+    toolUseId: 'tu',
+  })
+  expect(startedBy(call('Bash', { command: 'ls' }, null, 'Command running in background with ID: x9. Output is being written to: /o/x9.output.'))).toMatchObject({ id: 'x9', label: 'ls', outputPath: '/o/x9.output' })
+  expect(startedBy(call('Bash', { command: 'ls' }, null, 'Command was manually backgrounded by user with ID: k2'))).toMatchObject({ id: 'k2', outputPath: null })
+  expect(startedBy(call('Bash', { command: 'ls' }, { stdout: 'a' }, 'a'))).toBe(null)
+  expect(startedBy(call('Bash', { command: 'sleep 5' }, { backgroundTaskId: 't1' }))).toBe(null)
+  expect(startedBy(call('Read', { command: 'x' }, { backgroundTaskId: 'r1' }))).toBe(null)
+  expect(stoppedBy(call('TaskStop', { task_id: 'a1' }, {}))).toBe('a1')
+  expect(stoppedBy(call('TaskStop', { shell_id: 'a2' }, {}))).toBe('a2')
+  expect(stoppedBy(call('TaskStop', {}, {}))).toBe(null)
+  expect(stoppedBy(call('TaskOutput', { task_id: 'a3' }, {}))).toBe(null)
+})
+
+test('each request of the main loop reads on first; an agent\'s requests do not', async ($, on) => {
+  const clock = mock.clock(on)
+  await clock.set(START)
+  mock.store(on)
+
+  const { add, state } = transcript(on)
+
+  quiet(on)
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  add(bashUse('p1', 'npm run lint'))
+
+  const step = async (agentId?: string) => {
+    const stream = $.turn.step({ turnId: 't', index: 1, model: 'opus', messageCount: 3, ...(agentId ? { agentId } : {}) } as never)
+
+    for await (const chunk of stream) {
+      void chunk
+    }
+
+    return stream.result
+  }
+
+  await step('agent-1')
+  expect(await rowsShown($)).toEqual([])
+  await step()
+  expect(await rowsShown($)).toEqual(['◎ ▸ Run npm run lint · 0s'])
+  // The transcript was empty at the start: the first read takes the newest rows.
+  expect(state.reads).toEqual(['last 1', 'last 20'])
 })
