@@ -13,6 +13,9 @@ export type Watched = {
   outputPath: string | null
   // When the main model was last woken over it; 0 for never.
   alertedAt: number
+  // A command the main loop waits on, not one in the background: it has no
+  // output to read and no model to wake, so the watcher does not look at it.
+  foreground?: boolean
   // Meant to keep running (a dev server, a watcher): silence is no alarm.
   service?: boolean
   // The tool call that started a command: its result in the transcript names
