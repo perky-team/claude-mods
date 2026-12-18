@@ -64,8 +64,15 @@ const recordOf = (value: unknown): Record<string, unknown> =>
 const textOf = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 // A Bash call's answer when it sent its command to the background, by the
-// model's wish or by a press of ctrl+b, names the task's id.
-const BACKGROUND_ID = /(?:running in background|manually backgrounded by user) with ID: (\S+?)[.,;]?(?:\s|$)/
+// model's wish or by a press of ctrl+b, names the task's id: letters, digits,
+// `_` and `-`.
+const BACKGROUND_ID = /(?:running in background|manually backgrounded by user) with ID: ([\w-]+)[.,;]?(?:\s|$)/
+
+// A row no one can end at a start of the mod: a command the main loop waited
+// on under a load of the mod since replaced, or one whose id is no task's,
+// which 1.8.0 and before took from a command's output that quoted an answer.
+export const isLeftBehind = (work: { kind: string; id: string; foreground?: boolean }): boolean =>
+  work.foreground === true || (work.kind === 'command' && !/^[\w-]+$/.test(work.id))
 
 // The work a call sent to the background, or null: a Bash call whose answer
 // names a task, and no pacing timer of the session's.
@@ -75,7 +82,10 @@ export const startedBy = (call: Call): Omit<Watched, 'startedAt' | 'alertedAt'> 
   }
 
   const record = recordOf(call.result)
-  const id = textOf(record.backgroundTaskId) || (BACKGROUND_ID.exec(call.text)?.[1] ?? '')
+  // With the tool's own record, the words are the command's output, which may
+  // quote such an answer: the record alone tells.
+  const hasRecord = typeof record.stdout === 'string' || typeof record.interrupted === 'boolean'
+  const id = textOf(record.backgroundTaskId) || (hasRecord ? '' : (BACKGROUND_ID.exec(call.text)?.[1] ?? ''))
   const command = textOf(call.input.command)
 
   if (!id || isTimer(command)) {

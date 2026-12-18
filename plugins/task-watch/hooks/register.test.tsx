@@ -9,6 +9,7 @@ import {
   needsWatcher,
   systemPrompt,
   isStalled,
+  isLeftBehind,
   isTimer,
   mayAlert,
   notices,
@@ -1799,6 +1800,12 @@ test('a call sent to the background: told by its record or its words, and a stop
   expect(startedBy(call('Bash', { command: 'ls' }, null, 'Command running in background with ID: x9. Output is being written to: /o/x9.output.'))).toMatchObject({ id: 'x9', label: 'ls', outputPath: '/o/x9.output' })
   expect(startedBy(call('Bash', { command: 'ls' }, null, 'Command was manually backgrounded by user with ID: k2'))).toMatchObject({ id: 'k2', outputPath: null })
   expect(startedBy(call('Bash', { command: 'ls' }, { stdout: 'a' }, 'a'))).toBe(null)
+  // A command whose output quotes such an answer sent nothing to the background.
+  const quoted = 'text: `Command running in background with ID: ${id}. Output is being written to: /tmp/x/${id}.output.`'
+
+  expect(startedBy(call('Bash', { command: 'grep -n with register.test.tsx' }, { stdout: quoted, stderr: '', interrupted: false }, quoted))).toBe(null)
+  expect(startedBy(call('Bash', { command: 'grep' }, null, quoted))).toBe(null)
+  expect(startedBy(call('Bash', { command: 'grep' }, { stdout: 'x', interrupted: false }, 'Command running in background with ID: b1. Output'))).toBe(null)
   expect(startedBy(call('Bash', { command: 'sleep 5' }, { backgroundTaskId: 't1' }))).toBe(null)
   expect(startedBy(call('Read', { command: 'x' }, { backgroundTaskId: 'r1' }))).toBe(null)
   expect(stoppedBy(call('TaskStop', { task_id: 'a1' }, {}))).toBe('a1')
@@ -1997,4 +2004,12 @@ test('no row of its own for a command in the background, an agent\'s, a timer, o
   expect(await rowsShown($)).toEqual(['◎ ▸ Run e2e · 1m'])
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect(await rowsShown($)).toEqual([])
+})
+
+test('a row no one can end goes at the start: a command waited on, or an id that is no task\'s', () => {
+  expect(isLeftBehind({ kind: 'command', id: '${id}' })).toBe(true)
+  expect(isLeftBehind({ kind: 'command', id: 'tu-1', foreground: true })).toBe(true)
+  expect(isLeftBehind({ kind: 'command', id: 'b9ozja2eb' })).toBe(false)
+  expect(isLeftBehind({ kind: 'command', id: 'bash_1-x' })).toBe(false)
+  expect(isLeftBehind({ kind: 'agent', id: 'a.b/c' })).toBe(false)
 })

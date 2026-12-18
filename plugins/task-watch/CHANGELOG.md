@@ -2,6 +2,13 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.8.1 - 2026-12-18
+
+### Fixed
+
+- A command whose output quoted the engine's words for a command sent to the background (`running in background with ID: …`), such as a `grep` through a test file, was taken for background work: a row that never ended, and a wake-up after 10 minutes over its "silence". Where the call has the tool's own record, the record alone tells; the words count only without one, and a task id is letters, digits, `_` and `-`.
+- A row of such a command, left by 1.8.0 or before, goes at the next start of the mod.
+
 ## 1.8.0 - 2026-12-18
 
 ### Added
