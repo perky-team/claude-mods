@@ -1,6 +1,6 @@
 // The usage band as one SVG document, for the surfaces that draw Svg.
 
-import { barColor, formatPace, formatPercent, paceColor } from './format'
+import { barColor, fillColor, formatPace, formatPercent, paceColor } from './format'
 import type { Level, Pace } from './format'
 
 export type Meter = {
@@ -27,6 +27,9 @@ export type Meter = {
   // bar spans the model's window, the mark is the auto-compact point.
   fillShare?: number
   mark?: number
+  // The bar's width where it is not the usual: a phone's context bar, which
+  // holds the percent alone, is short to leave room for the notes.
+  width?: number
   // Where the use stands at the reset at the rate so far, in percent: drawn
   // as a faint run of the fill past its end, in the color it would reach.
   forecast?: number
@@ -140,14 +143,14 @@ const twinned = (body: string): string =>
 
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}.s{stroke:var(--ls)}}</style>'
 
-const BAR = 96
+// Wide enough for the percent, the pace and the time inside it.
+const WIDE = 200
 // A meter whose reading is too old to trust.
 const STALE_OPACITY = 0.4
 // Tall enough to hold the percent; the row is 22 high.
 const BAR_HEIGHT = 14
 const BAR_Y = 4
-// Between the parts of one meter, and on each side of a dot.
-const INNER = 8
+// On each side of a dot.
 const AROUND_DOT = 11
 // The column a meter's name takes, so the bars of rows one under another line up.
 const LABEL = 24
@@ -177,9 +180,23 @@ const titled = (title: string | undefined, from: number, to: number, height: num
 
 const AGENT_MARK = 13
 const WARN_MARK = 13
+// Between a bar's end and the figure next to it inside.
+const INSIDE = 7
+
+// A figure inside a bar, at 11 px, in a dark outline.
+const inside = (x: number, text: string, color: string, anchor: 'start' | 'middle' | 'end'): string =>
+  `<text x="${x}" y="${BAR_Y + 10.5}" text-anchor="${anchor}" textLength="${labelWidth(text)}" lengthAdjust="spacing" ${FONT} font-size="11" font-weight="700" fill="${color}" stroke="${INK}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${text}</text>`
+
+// A sign drawn wide in the outline's color, to lie under the sign itself.
+const outlined = (sign: string): string => sign.replace(/stroke-width="1.4"/g, 'stroke-width="3.4"').replace(/ r="0.8"/, ' r="1.8"')
 const FORECAST_OPACITY = 0.35
-// The width of a pace notch.
-const PACE_NOTCH = 7
+// The width of a notch.
+const NOTCH = 7
+
+// A mark on a bar as two notches pointing at it from above and below, off the
+// bar, so the percent in its middle is never crossed.
+const notches = (at: number, height: number): string =>
+  `<path d="M${at - NOTCH / 2} 0H${at + NOTCH / 2}L${at} ${BAR_Y}ZM${at - NOTCH / 2} ${height}H${at + NOTCH / 2}L${at} ${BAR_Y + BAR_HEIGHT}Z" fill="${MARK}"/>`
 
 // A warning sign, 13 wide: a rounded triangle with an exclamation mark.
 const warnMark = (x: number, color: string): string =>
@@ -207,9 +224,9 @@ const agentMark = (x: number, color: string): string =>
   `<circle cx="${x + 4.4}" cy="11" r="1.3" fill="${color}"/>` +
   `<circle cx="${x + 8.6}" cy="11" r="1.3" fill="${color}"/>`
 
-// Rounded bars for the level; after a bar its pace as a badge and the time left
-// until the reset; a dot between one meter and the next, and before each note,
-// with the same space on both sides of it.
+// Rounded bars for the level, with the percent, the pace and the time left
+// until the reset inside; a dot between one meter and the next, and before
+// each note, with the same space on both sides of it.
 export const barsSvg = (
   meters: readonly Meter[],
   notes: readonly Note[] = [],
@@ -230,7 +247,8 @@ export const barsSvg = (
     }
 
     let from = x
-    const color = HEX_LEVEL[barColor(meter.percent)]
+    const bar = meter.width ?? WIDE
+    const color = HEX_LEVEL[fillColor(meter.percent, meter.pace)]
     let named = ''
 
     if (meter.label) {
@@ -241,19 +259,19 @@ export const barsSvg = (
 
     // A fill narrower than its own round caps would not draw as a bar.
     const share = meter.fillShare !== undefined ? meter.fillShare * 100 : meter.percent
-    const fill = share !== null && share > 0 ? Math.max(BAR_HEIGHT, (BAR * clamp(share)) / 100) : 0
-    let marks = `${named}<rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
+    const fill = share !== null && share > 0 ? Math.max(BAR_HEIGHT, (bar * clamp(share)) / 100) : 0
+    let marks = `${named}<rect x="${x}" y="${BAR_Y}" width="${bar}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${GREY}" fill-opacity="0.3"/>`
 
     // Past the mark the track is hatched: room the conversation never reaches,
     // compacted first.
     if (meter.mark !== undefined && meter.mark > 0 && meter.mark < 1) {
-      const at = x + BAR * meter.mark
+      const at = x + bar * meter.mark
       const id = `ub-past-${Math.round(x * 10)}-${Math.round(at * 10)}`
 
       marks +=
-        `<clipPath id="${id}"><rect x="${x}" y="${BAR_Y}" width="${BAR}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}"/></clipPath>` +
+        `<clipPath id="${id}"><rect x="${x}" y="${BAR_Y}" width="${bar}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}"/></clipPath>` +
         `<g clip-path="url(#${id})">` +
-        Array.from({ length: Math.ceil((x + BAR - at + BAR_HEIGHT) / 4) }, (_, i) => {
+        Array.from({ length: Math.ceil((x + bar - at + BAR_HEIGHT) / 4) }, (_, i) => {
           const from = at + i * 4
 
           return `<line x1="${from}" y1="${BAR_Y + BAR_HEIGHT}" x2="${from + BAR_HEIGHT}" y2="${BAR_Y}" stroke="${GREY}" stroke-opacity="0.45" stroke-width="1.2"/>`
@@ -265,76 +283,60 @@ export const barsSvg = (
     // The forecast under the fill: the fill covers its start, the rest runs on
     // to where the use would stand at the reset.
     if (meter.forecast !== undefined && meter.forecast > 0) {
-      const ahead = Math.max(BAR_HEIGHT, (BAR * clamp(meter.forecast)) / 100)
+      const ahead = Math.max(BAR_HEIGHT, (bar * clamp(meter.forecast)) / 100)
 
       marks += `<rect x="${x}" y="${BAR_Y}" width="${ahead}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${HEX_LEVEL[barColor(Math.min(100, meter.forecast))]}" fill-opacity="${FORECAST_OPACITY}"/>`
     }
 
     marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
 
+    // The auto-compact point, as notches like the pace mark's: the hatching
+    // past it tells the two apart.
     if (meter.mark !== undefined && meter.mark > 0 && meter.mark < 1) {
-      const at = Math.round((x + BAR * meter.mark) * 10) / 10
-
-      marks += `<line x1="${at}" y1="${BAR_Y - 1}" x2="${at}" y2="${BAR_Y + BAR_HEIGHT + 1}" stroke="${MARK}" stroke-width="1.6"/>`
+      marks += notches(Math.round((x + bar * meter.mark) * 10) / 10, height)
     }
 
-    // The pace mark: where an even spend would stand by now, as two notches
-    // pointing at the bar from above and below. They stay off the bar, so the
-    // percent in its middle is never crossed, nor read as the auto-compact mark.
+    // The pace mark: where an even spend would stand by now.
     if (meter.pace !== null && meter.pace.expected > 0 && meter.pace.expected < 100) {
-      const at = Math.round((x + (BAR * meter.pace.expected) / 100) * 10) / 10
-      const half = PACE_NOTCH / 2
-
-      marks += `<path d="M${at - half} 0H${at + half}L${at} ${BAR_Y}ZM${at - half} ${height}H${at + half}L${at} ${BAR_Y + BAR_HEIGHT}Z" fill="${MARK}"/>`
+      marks += notches(Math.round((x + (bar * meter.pace.expected) / 100) * 10) / 10, height)
     }
 
-    // The percent in the middle of the bar, so the row keeps its width: one
-    // light color in a dark outline, which reads over the fill of any color,
-    // the track, its hatching and the mark alike (dark in a white one in a
-    // light app).
+    // The figures inside the bar, so nothing stands after it: the percent at
+    // its start, the pace in its middle, the time at its end, each in a dark
+    // outline, which reads over the fill of any color, the track, its hatching
+    // and the marks alike (in a white one in a light app). The percent and the
+    // pace are light: the fill has the pace's color already, and a figure in
+    // the color it stands on would fade. The time keeps its own.
+    const start = x
+    const end = x + bar
+    const fade = (drawn: string) => (meter.stale && drawn ? `<g opacity="${STALE_OPACITY}">${drawn}</g>` : drawn)
+    const zones: string[] = []
+
     if (meter.percent !== null) {
-      const label = formatPercent(meter.percent)
-
-      marks += `<text x="${x + BAR / 2}" y="${BAR_Y + 10.5}" text-anchor="middle" textLength="${labelWidth(label)}" lengthAdjust="spacing" ${FONT} font-size="11" font-weight="700" fill="${MARK}" stroke="${INK}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${label}</text>`
-    }
-
-    x += BAR
-
-    // Each part answers the pointer with its own title; a faded meter fades
-    // every part.
-    const close = (title: string | undefined) => {
-      body += titled(title, from, x, height, meter.stale ? `<g opacity="${STALE_OPACITY}">${marks}</g>` : marks)
-      marks = ''
+      marks += inside(start + INSIDE, formatPercent(meter.percent), MARK, 'start')
     }
 
     if (meter.pace !== null) {
       const text = formatPace(meter.pace)
-      const width = textWidth(text) + 14
-      const color = HEX_LEVEL[paceColor(meter.pace)]
+      const half = labelWidth(text) / 2
+      const middle = start + bar / 2
 
-      close(meter.title)
-      from = x
-      x += INNER
-      marks += `<rect x="${x}" y="2" width="${width}" height="18" rx="9" fill="${color}" fill-opacity="0.18"/>`
-      marks += run(x + width / 2, 15, text, color, 'middle')
-      x += width
+      zones.push(titled(meter.paceTitle, middle - half - 4, middle + half + 4, height, fade(inside(middle, text, MARK, 'middle'))))
     }
 
     if (meter.left) {
-      close(meter.pace !== null ? meter.paceTitle : meter.title)
-      from = x
-      x += INNER
-      if (meter.isRunOut) {
-        marks += warnMark(x, HEX_LEVEL.error)
-        x += WARN_MARK + 4
-      }
+      const right = end - INSIDE
+      const width = labelWidth(meter.left) + (meter.isRunOut ? WARN_MARK + 3 : 0)
+      const color = meter.isRunOut ? HEX_LEVEL.error : meter.leftShare === null ? GREY : leftColor(meter.leftShare)
+      const sign = meter.isRunOut ? outlined(warnMark(right - width, INK)) + warnMark(right - width, color) : ''
 
-      marks += run(x, 15.5, meter.left, meter.isRunOut ? HEX_LEVEL.error : meter.leftShare === null ? GREY : leftColor(meter.leftShare))
-      x += textWidth(meter.left)
-      close(meter.leftTitle)
-    } else {
-      close(meter.pace !== null ? meter.paceTitle : meter.title)
+      zones.push(titled(meter.leftTitle, right - width - 4, right + 4, height, fade(sign + inside(right, meter.left, color, 'end'))))
     }
+
+    x = end
+    // The bar answers the pointer with its own title, the pace and the time
+    // over it with theirs; a faded meter fades every part.
+    body += titled(meter.title, from, x, height, fade(marks)) + zones.join('')
   })
 
   for (const note of notes) {

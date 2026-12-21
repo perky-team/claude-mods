@@ -21,59 +21,71 @@ test('each mark of the picture stands in its place', () => {
   )
 
   expect(layout(picture.source)).toEqual([
-    'rect x=1 y=0 width=120 height=22',
+    'rect x=1 y=0 width=224 height=22',
     'text x=1 y=15.5',
-    'rect x=25 y=4 width=96 height=14',
-    'rect x=25 y=4 width=14 height=14',
-    'path d=M31.1 0H38.1L34.6 4ZM31.1 22H38.1L34.6 18Z',
-    'text x=73 y=14.5 textLength=15.5',
-    'rect x=129 y=2 width=49.7 height=18',
-    'text x=153.9 y=15 textLength=35.7',
-    'text x=186.7 y=15.5 textLength=31.2',
-    'circle cx=228.9 cy=11',
-    'text x=239.9 y=15.5',
-    'rect x=268.7 y=4 width=96 height=14',
-    'rect x=268.7 y=4 width=96 height=14',
-    'line x1=316.7 y1=18 x2=330.7 y2=4',
-    'line x1=320.7 y1=18 x2=334.7 y2=4',
-    'line x1=324.7 y1=18 x2=338.7 y2=4',
-    'line x1=328.7 y1=18 x2=342.7 y2=4',
-    'line x1=332.7 y1=18 x2=346.7 y2=4',
-    'line x1=336.7 y1=18 x2=350.7 y2=4',
-    'line x1=340.7 y1=18 x2=354.7 y2=4',
-    'line x1=344.7 y1=18 x2=358.7 y2=4',
-    'line x1=348.7 y1=18 x2=362.7 y2=4',
-    'line x1=352.7 y1=18 x2=366.7 y2=4',
-    'line x1=356.7 y1=18 x2=370.7 y2=4',
-    'line x1=360.7 y1=18 x2=374.7 y2=4',
-    'line x1=364.7 y1=18 x2=378.7 y2=4',
-    'line x1=368.7 y1=18 x2=382.7 y2=4',
-    'line x1=372.7 y1=18 x2=386.7 y2=4',
-    'line x1=376.7 y1=18 x2=390.7 y2=4',
-    'rect x=268.7 y=4 width=48 height=14',
-    'rect x=268.7 y=4 width=19.2 height=14',
-    'line x1=316.7 y1=3 x2=316.7 y2=19',
-    'text x=316.7 y=14.5 textLength=21.8',
-    'circle cx=375.7 cy=11',
-    'ellipse cx=393.2 cy=5.5',
-    'path d=M387.6 5.5v9c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1v-9',
-    'path d=M387.6 10c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1',
-    'text x=404.7 y=15.5 textLength=23.8',
-    'circle cx=439.5 cy=11',
-    'line x1=457 y1=3.6 x2=457 y2=6',
-    'circle cx=457 cy=3',
-    'rect x=451.2 y=6 width=11.6 height=10',
-    'circle cx=454.9 cy=11',
-    'circle cx=459.1 cy=11',
-    'text x=468.5 y=15.5 textLength=6.9',
-    'circle cx=486.4 cy=11',
-    'rect x=498.1 y=5 width=11.6 height=11',
-    'polyline points=500.8,8.6 503,10.6 500.8,12.6',
-    'line x1=504.4 y1=12.8 x2=507 y2=12.8',
-    'text x=515.4 y=15.5 textLength=6.9',
+    'rect x=25 y=4 width=200 height=14',
+    'rect x=25 y=4 width=16 height=14',
+    'path d=M41.5 0H48.5L45 4ZM41.5 22H48.5L45 18Z',
+    'text x=32 y=14.5 textLength=15.5',
+    'text x=125 y=14.5 textLength=32.7',
+    'text x=218 y=14.5 textLength=28.6',
+    'circle cx=236 cy=11',
+    'text x=247 y=15.5',
+    'rect x=275.8 y=4 width=200 height=14',
+    'rect x=275.8 y=4 width=200 height=14',
+    'line x1=375.8 y1=18 x2=389.8 y2=4',
+    'line x1=379.8 y1=18 x2=393.8 y2=4',
+    'line x1=383.8 y1=18 x2=397.8 y2=4',
+    'line x1=387.8 y1=18 x2=401.8 y2=4',
+    'line x1=391.8 y1=18 x2=405.8 y2=4',
+    'line x1=395.8 y1=18 x2=409.8 y2=4',
+    'line x1=399.8 y1=18 x2=413.8 y2=4',
+    'line x1=403.8 y1=18 x2=417.8 y2=4',
+    'line x1=407.8 y1=18 x2=421.8 y2=4',
+    'line x1=411.8 y1=18 x2=425.8 y2=4',
+    'line x1=415.8 y1=18 x2=429.8 y2=4',
+    'line x1=419.8 y1=18 x2=433.8 y2=4',
+    'line x1=423.8 y1=18 x2=437.8 y2=4',
+    'line x1=427.8 y1=18 x2=441.8 y2=4',
+    'line x1=431.8 y1=18 x2=445.8 y2=4',
+    'line x1=435.8 y1=18 x2=449.8 y2=4',
+    'line x1=439.8 y1=18 x2=453.8 y2=4',
+    'line x1=443.8 y1=18 x2=457.8 y2=4',
+    'line x1=447.8 y1=18 x2=461.8 y2=4',
+    'line x1=451.8 y1=18 x2=465.8 y2=4',
+    'line x1=455.8 y1=18 x2=469.8 y2=4',
+    'line x1=459.8 y1=18 x2=473.8 y2=4',
+    'line x1=463.8 y1=18 x2=477.8 y2=4',
+    'line x1=467.8 y1=18 x2=481.8 y2=4',
+    'line x1=471.8 y1=18 x2=485.8 y2=4',
+    'line x1=475.8 y1=18 x2=489.8 y2=4',
+    'line x1=479.8 y1=18 x2=493.8 y2=4',
+    'line x1=483.8 y1=18 x2=497.8 y2=4',
+    'line x1=487.8 y1=18 x2=501.8 y2=4',
+    'rect x=275.8 y=4 width=100 height=14',
+    'rect x=275.8 y=4 width=40 height=14',
+    'path d=M372.3 0H379.3L375.8 4ZM372.3 22H379.3L375.8 18Z',
+    'text x=282.8 y=14.5 textLength=21.8',
+    'circle cx=486.8 cy=11',
+    'ellipse cx=504.3 cy=5.5',
+    'path d=M498.7 5.5v9c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1v-9',
+    'path d=M498.7 10c0 1.2 2.5 2.1 5.6 2.1s5.6-.9 5.6-2.1',
+    'text x=515.8 y=15.5 textLength=23.8',
+    'circle cx=550.6 cy=11',
+    'line x1=568.1 y1=3.6 x2=568.1 y2=6',
+    'circle cx=568.1 cy=3',
+    'rect x=562.3 y=6 width=11.6 height=10',
+    'circle cx=566 cy=11',
+    'circle cx=570.2 cy=11',
+    'text x=579.6 y=15.5 textLength=6.9',
+    'circle cx=597.5 cy=11',
+    'rect x=609.2 y=5 width=11.6 height=11',
+    'polyline points=611.9,8.6 614.1,10.6 611.9,12.6',
+    'line x1=615.5 y1=12.8 x2=618.1 y2=12.8',
+    'text x=626.5 y=15.5 textLength=6.9',
   ])
   // Nothing is cut at the right edge.
-  expect(picture.width).toBe(524)
+  expect(picture.width).toBe(635)
 })
 
 test('a mark at either end of the bar is none; an empty bar has no fill', () => {
@@ -98,7 +110,7 @@ test('a limit bar marks the even pace, and runs its fill on faintly to the forec
     barsSvg([{ percent: 30, left: '', leftShare: null, pace: { expected: 50, delta: -20 }, ...meter }]).source
 
   // The pace mark at half the bar: a notch above it and one below, off the bar.
-  expect(layout(bar({}))).toContain('path d=M45.5 0H52.5L49 4ZM45.5 22H52.5L49 18Z')
+  expect(layout(bar({}))).toContain('path d=M97.5 0H104.5L101 4ZM97.5 22H104.5L101 18Z')
   // None at either end of the window, nor without a pace.
   expect(bar({ pace: { expected: 0, delta: 30 } }).includes('<path')).toBe(false)
   expect(bar({ pace: { expected: 100, delta: -70 } }).includes('<path')).toBe(false)
@@ -107,25 +119,31 @@ test('a limit bar marks the even pace, and runs its fill on faintly to the forec
   // The forecast under the fill, as wide as its share, in the color it would reach.
   const ahead = (forecast: number) => bar({ forecast }).match(/<rect [^>]*fill-opacity="0.35"[^>]*>/g) ?? []
   expect(ahead(60)).toHaveLength(1)
-  expect(ahead(60)[0]).toContain('width="57.6"')
+  expect(ahead(60)[0]).toContain('width="120"')
   expect(ahead(60)[0]).toContain('fill="#22c55e"')
   expect(ahead(80)[0]).toContain('fill="#f59e0b"')
-  expect(ahead(160)[0]).toContain('width="96"')
+  expect(ahead(160)[0]).toContain('width="200"')
   expect(ahead(160)[0]).toContain('fill="#ef4444"')
   expect(ahead(160).length + ahead(60).length).toBe(2)
   expect(bar({}).includes('fill-opacity="0.35"')).toBe(false)
   // Drawn before the fill, which covers its start.
   const source = bar({ forecast: 60 })
-  expect(source.indexOf('fill-opacity="0.35"')).toBeLessThan(source.indexOf('width="28.8"'))
+  expect(source.indexOf('fill-opacity="0.35"')).toBeLessThan(source.indexOf('width="60"'))
 })
 
-test('a run-out time is red after a warning sign; the reset time is not', () => {
+test('a run-out time is red after a warning sign, inside the bar; the reset time is not', () => {
   const meter = { percent: 70, left: '00:52', leftShare: 0.9, pace: null }
   const runOut = barsSvg([{ ...meter, isRunOut: true }])
   const reset = barsSvg([meter])
+  const time = (source: string) => /<text [^>]*>00:52<\/text>/.exec(source)?.[0] ?? ''
 
-  expect(runOut.source).toContain('fill="#ef4444">00:52</text>')
-  expect(runOut.source).toContain('<path ')
+  expect(time(runOut.source)).toContain('fill="#ef4444"')
+  expect(time(runOut.source)).toContain('text-anchor="end"')
+  // The sign in a dark outline, before the time.
+  expect(runOut.source.match(/<path /g)).toHaveLength(2)
+  expect(runOut.source.indexOf('<path ')).toBeLessThan(runOut.source.indexOf('>00:52<'))
   expect(reset.source.includes('<path ')).toBe(false)
-  expect(runOut.width).toBe(reset.width + 17)
+  expect(time(reset.source).includes('fill="#ef4444"')).toBe(false)
+  // Inside the bar: the row keeps its width.
+  expect(runOut.width).toBe(reset.width)
 })

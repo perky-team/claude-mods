@@ -2,6 +2,15 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.3.0 - 2026-12-21
+
+### Changed
+
+- Each bar is twice as long, and holds its figures inside: the percent at its start, and on a limit's bar the pace in its middle and the time until the reset (or until the limit runs out) at its end. Nothing stands after a bar any more; the row keeps about its width. In a terminal a limit's bar is 20 cells with the same figures over it, and the context's, which holds the percent alone, 12: the row is shorter than before.
+- A limit's fill is colored by its pace, as the pace figure is: green at or under an even spend, amber a little ahead, red 10 points ahead or more. The context's bar is still colored by its figure.
+- The auto-compact point on the context's bar is marked by two notches, as the pace is on a limit's, instead of a line across the bar; the hatching past it tells the two apart. A terminal draws both marks as `│` in their cell, and the forecast as `▒`.
+- Tooltips: a limit's bar says what its notches, its color and its faint forecast mean; the pace and the time inside it answer with their own. On a phone these come as lines under the bar's name.
+
 ## 2.2.0 - 2026-12-21
 
 ### Added
