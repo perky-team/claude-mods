@@ -11,9 +11,9 @@ import { readSamples } from './samples'
 // them. A `{name}` in one is filled in where it is said.
 export type Table = Readonly<Record<string, string>>
 
-// The language the words are in, as a BCP 47 code, and their table; null while
-// they are the English ones.
-const speech = atom({ plugin: 'usage-band', key: 'speech' } as const, { code: 'en', table: null })
+// The language the words are in, as a BCP 47 code and its English name (empty
+// until one is named), and their table; null while they are the English ones.
+const speech = atom({ plugin: 'usage-band', key: 'speech' } as const, { code: 'en', name: '', table: null })
 
 // The language last named, with the alphabet of the messages it was named by
 // and how many times it was taken since.
@@ -125,6 +125,16 @@ export async function readTable($: EngineInterface, english: Table): Promise<Tab
 // The language in force, as a BCP 47 code.
 export async function readCode($: EngineInterface): Promise<string> {
   return (await read($, speech)).code
+}
+
+// The language in force, by code and English name: what else the mod writes
+// for the person (a menu, a model's lines) is put into it, so one naming of the
+// language serves all of the mod's words. Null until one is named.
+export async function readLanguage($: EngineInterface): Promise<{ code: string; name: string } | null> {
+  const { code, name } = await read($, speech)
+
+  // A value an earlier version kept has no name.
+  return name === '' ? null : { code, name: name ?? (isEnglish(code) ? 'English' : code) }
 }
 
 let asking = false
@@ -242,7 +252,7 @@ export async function learnLanguage($: EngineInterface, english: Table, option =
     }
 
     if (isEnglish(named.code) || /^english$/i.test(named.name)) {
-      await update($, speech, () => ({ code: 'en', table: null }))
+      await update($, speech, () => ({ code: 'en', name: 'English', table: null }))
 
       return
     }
@@ -251,7 +261,7 @@ export async function learnLanguage($: EngineInterface, english: Table, option =
 
     // Without a translation the words stay as they were.
     if (table !== null) {
-      await update($, speech, () => ({ code: named.code, table }))
+      await update($, speech, () => ({ code: named.code, name: named.name, table }))
     }
   } catch {
     // No model to ask: the words stay as they were.

@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.9.0 - 2026-12-21
+
+### Changed
+
+- The watcher writes the rows' statuses and names in the language the tooltips are in, named once for both, instead of naming it again from the person's messages in each look. The row and its tooltip no longer disagree, and the look's request is shorter.
+
 ## 1.8.3 - 2026-12-21
 
 ### Fixed

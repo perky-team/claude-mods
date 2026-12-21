@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.3 - 2026-12-21
+
+### Changed
+
+- The shared language file keeps the name of the language next to its code, as the other two mods of the marketplace now read it. Nothing changes in what usage-band shows.
+
 ## 2.1.2 - 2026-12-21
 
 ### Fixed

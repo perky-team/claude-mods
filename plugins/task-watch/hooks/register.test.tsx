@@ -222,13 +222,9 @@ test('earlier runs of a command give its usual time', async () => {
 })
 
 test('the watcher is told which language to write in', async () => {
-  // A language named in the options wins; `auto` follows the person's message.
-  expect(systemPrompt('German', ['ничего не происходит'])).toContain('"language": first, always German.')
-  expect(systemPrompt('German', ['ничего не происходит'])).not.toContain('ничего')
-  expect(systemPrompt('auto', ['ничего не происходит', 'run it again'])).toContain('«ничего не происходит», «run it again»')
-  expect(systemPrompt('Auto', [])).toContain('"language": first, always English.')
+  expect(systemPrompt('German')).toContain('"language": first, always German.')
   // The answer names the language before it writes in it.
-  expect(systemPrompt('auto', [])).toContain('{"language": string, "statuses"')
+  expect(systemPrompt('English')).toContain('{"language": string, "statuses"')
 })
 
 test('servers and watchers are told from work that should end', async () => {
@@ -430,7 +426,7 @@ test('a background command is followed from its start to its end', async ($, on)
   expect(asked[0]!.model).toBe('haiku')
   expect(asked[0]!.prompt.includes('Command: Build the app')).toBe(true)
   expect(asked[1]!.prompt.includes('webpack: 60% building')).toBe(true)
-  expect(asked[1]!.system.includes('«собери приложение»')).toBe(true)
+  expect(asked[1]!.system.includes('always Russian.')).toBe(true)
   expect(woken.length).toBe(0)
 
   // The watcher finds it suspicious: a warning, and the main model is woken once.
@@ -1027,24 +1023,19 @@ test('the language sample: a slash command or a short word is no sample; the sto
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await bash($, { command: 'make', run_in_background: true })
   await clock.advance(21 * 1000)
-  expect(state.calls.at(-1)!.system).toContain('«проверь сборку пожалуйста»')
+  // The watcher writes in the language the mod's words are in, named once for
+  // all of them, and is given no messages to name it by again.
+  expect(state.calls.at(-1)!.system).toContain('"language": first, always Russian.')
+  expect(state.calls.at(-1)!.system).not.toContain('проверь')
 
-  await $.prompt.submit({ text: 'собери релиз и прогони тесты', origin: { kind: 'bridge' }, wait: false })
   await $.prompt.submit({ text: 'yes', origin: { kind: 'composer' }, wait: false })
   await $.prompt.submit({ text: '/compact', origin: { kind: 'composer' }, command: { name: 'compact', args: '', text: '/compact' }, wait: false } as never)
   await clock.advance(5 * MINUTE)
-  // This session's own message takes the place of another session's.
-  expect(state.calls.at(-1)!.system).toContain('like this: «собери релиз и прогони тесты».')
-  expect(state.calls.at(-1)!.system).not.toContain('yes')
-
-  // Five are kept, the oldest go.
-  for (const n of ['один', 'два', 'три', 'четыре', 'пять']) {
-    await $.prompt.submit({ text: `сообщение номер ${n}`, origin: { kind: 'composer' }, wait: false })
-  }
-
+  // A short word or a command is no sample that turns it.
+  expect(state.calls.at(-1)!.system).toContain('always Russian.')
+  await $.prompt.submit({ text: 'please build the release and run the tests', origin: { kind: 'bridge' }, wait: false })
   await clock.advance(5 * MINUTE)
-  expect(state.calls.at(-1)!.system).toContain('like this: «сообщение номер один», ')
-  expect(state.calls.at(-1)!.system).toContain(', «сообщение номер пять».')
+  expect(state.calls.at(-1)!.system).toContain('always English.')
 
 })
 
@@ -1549,14 +1540,14 @@ test('the language: kept by another session until the person writes here', async
     await $.prompt.submit({ text, origin: { kind: origin }, wait: false } as never)
     await clock.advance(5 * MINUTE)
 
-    return /latest messages start like this: (.*)\.$/m.exec(state.calls.at(-1)!.system)?.[1]
+    return /"language": first, always (\w+)\./.exec(state.calls.at(-1)!.system)?.[1]
   }
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await bash($, { command: 'a.sh', run_in_background: true })
-  expect(await asked('the build is done, go on with it', 'peer')).toBe('«почини, пожалуйста», «и ещё один тест»')
-  expect(await asked('please run the failing tests', 'sdk')).toBe('«please run the failing tests»')
-  expect(await asked('and then the others too', 'composer')).toBe('«please run the failing tests», «and then the others too»')
+  expect(await asked('the build is done, go on with it', 'peer')).toBe('Russian')
+  expect(await asked('please run the failing tests', 'sdk')).toBe('English')
+  expect(await asked('and then the others too', 'composer')).toBe('English')
 })
 
 test('an agent started beside another has a row of its own', async ($, on) => {

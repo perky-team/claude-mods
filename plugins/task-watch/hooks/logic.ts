@@ -334,26 +334,17 @@ export const describe = (facts: Facts): string => {
 // What the answer's "language" says: the one named, or with `auto` that of the
 // person's latest messages; English where there is none to go by. Told to give
 // "the English name of the language", a small model answered "English".
-const languageRule = (language: string, samples: readonly string[]): string =>
-  language.toLowerCase() !== 'auto'
-    ? `always ${language}`
-    : samples.length > 0
-      ? `the language the messages of the person above are written in: "Russian" for Russian ones, "English" only for English ones. The work and its output do not count, nor do words of another language inside a message (names, terms, pasted logs)`
-      : 'always English'
-
-// The answer names the language before anything is written in it: asked for the
-// lines alone, a small model often kept to the language of the output it read.
-export const systemPrompt = (language: string, samples: readonly string[]): string => {
+// The language is the one the mod's words are in (speech.ts), named once for
+// all of them. The answer names it before anything is written in it: asked for
+// the lines alone, a small model often kept to the language of the output it read.
+export const systemPrompt = (language: string): string => {
   const tongue = 'in the language you named in "language"'
 
   return [
     'You watch background work for a coding assistant and report on it to the person waiting.',
-    ...(language.toLowerCase() === 'auto' && samples.length > 0
-      ? [`The person's latest messages start like this: ${samples.map(text => `«${text}»`).join(', ')}.`]
-      : []),
     'You are given facts about each piece of work: what it is, how long it has run, how long such runs usually take, when its output last changed, and the end of its output.',
     'Answer with one JSON object and nothing else: {"language": string, "statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
-    `"language": first, ${languageRule(language, samples)}.`,
+    `"language": first, always ${language}.`,
     `"statuses": for each Id, one line, at most 80 characters, ${tongue}: what that work is doing right now and how far along it is, read from its output, such as "3 of 8 suites passed". No preamble, no quotes, no line breaks, no time figures (the row shows those).`,
     '"verdict": "suspect" only when the facts show a problem: errors or failures in the output, the same step or retry repeating, a run far longer than usual, or output that stopped changing where it should not. Work that is simply slow, or quiet while it builds or downloads, is "ok".',
     'An agent works through tool calls and may write no words for a long time: one whose latest actions move on and whose last activity is recent is at work, never "suspect" for silence. Judge an agent by its actions and activity, not by how old its last words are.',
