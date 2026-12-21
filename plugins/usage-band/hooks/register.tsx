@@ -16,6 +16,9 @@ import {
   WEEK_MS,
   activityOf,
   barColor,
+  BAR_CELLS,
+  CONTEXT_CELLS,
+  fillColor,
   barRuns,
   countActive,
   endedTasks,
@@ -387,13 +390,18 @@ export const register: Register = on => {
       length: number,
       leftOf: (limit: typeof fiveHour, now: number) => string,
       spanOf: (ms: number) => string,
+      said: string,
     ) => {
       const pace = windowPace(limit, length, now)
       const forecast = forecastOf(pace)
       const runsOut = runsOutIn(limit, length, now)
       const reset = leftTitle(name, limit, now, words)
 
+      // The bar's tooltip says what its marks are, once there is a pace.
+      const title = [said, ...(pace !== null ? [words.paceMark] : []), ...(forecast !== null ? [words.forecast(formatPercent(forecast))] : [])].join('\n')
+
       return {
+        title,
         left: runsOut === null ? leftOf(limit, now) : spanOf(runsOut),
         leftShare: leftShare(limit, length, now),
         pace,
@@ -408,13 +416,11 @@ export const register: Register = on => {
       { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null },
       {
         percent: fiveHour?.percentUsed ?? null,
-        ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours),
-        title: said(words.fiveHour, fiveHour),
+        ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours, said(words.fiveHour, fiveHour)),
       },
       {
         percent: sevenDay?.percentUsed ?? null,
-        ...limitMeter(words.inText.sevenDay, sevenDay, WEEK_MS, formatLeftDays, formatSpanDays),
-        title: said(words.sevenDay, sevenDay),
+        ...limitMeter(words.inText.sevenDay, sevenDay, WEEK_MS, formatLeftDays, formatSpanDays, said(words.sevenDay, sevenDay)),
       },
     ]
 
@@ -428,11 +434,11 @@ export const register: Register = on => {
       const state = activitySvg(activity, words[activity])
       const sign = markSvg(words.about)
       const NAMES = ['ctx', '5h', '7d']
-      const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
+      const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0], width: 96 }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
       const isOpen = await read($, explaining)
       const lines = [
         `ctx · ${meters[0]!.title}: ${words.howFull}`,
-        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title}`, ...[m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(words.leftColors)).map(t => `   ${t}`)]),
+        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title?.split('\n')[0]}`, ...[m.title?.split('\n').slice(1).join('\n'), m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(words.leftColors)).map(t => `   ${t}`)]),
         ...notes[0]!.title!.split('\n'),
         words.leftColors,
         words.signs,
@@ -496,34 +502,45 @@ export const register: Register = on => {
     // glyphs, then its pace and the time left until the reset in its color.
     // The percent is written over the bar's middle cells: inverse over the
     // fill, in the bar's color over the track.
-    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark, isRunOut = false }: Meter) => {
-      const color = barColor(percent)
+    // A mark is a bright notch, the forecast faint shaded cells in the color
+    // the bar would reach.
+    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark, forecast, isRunOut = false }: Meter, cells = BAR_CELLS) => {
+      const color = fillColor(percent, pace)
+      const marks = {
+        ...(pace !== null ? { pace: pace.expected / 100 } : {}),
+        ...(forecast !== undefined ? { forecast: forecast / 100 } : {}),
+        cells,
+        tags: {
+          ...(pace !== null ? { pace: formatPace(pace) } : {}),
+          ...(left ? { left: isRunOut ? `⚠ ${left}` : left } : {}),
+        },
+      }
+      // A figure over the fill is inverse in the fill's color; over the track,
+      // in its own.
+      const own = (tag: 'pace' | 'left' | undefined) =>
+        tag === 'pace' && pace !== null ? paceColor(pace) : tag === 'left' ? (isRunOut ? 'error' : share === null ? 'subtle' : leftLevel(share)) : color
 
-      return [
-        ...barRuns(percent, fillShare, mark).map(part =>
-          part.label ? (
-            <Text color={color} bold inverse={part.filled} dimColor={faded}>
-              {part.text}
-            </Text>
-          ) : part.filled ? (
-            <Text color={color} dimColor={faded}>
-              {part.text}
-            </Text>
-          ) : (
-            <Text dimColor>{part.text}</Text>
-          ),
+      return barRuns(percent, fillShare, mark, marks).map(part =>
+        part.notch ? (
+          <Text bold dimColor={faded}>
+            {part.text}
+          </Text>
+        ) : part.ahead ? (
+          <Text color={barColor(Math.min(100, forecast ?? 0))} dimColor>
+            {part.text}
+          </Text>
+        ) : part.label ? (
+          <Text color={part.filled ? color : own(part.tag)} bold inverse={part.filled} dimColor={faded}>
+            {part.text}
+          </Text>
+        ) : part.filled ? (
+          <Text color={color} dimColor={faded}>
+            {part.text}
+          </Text>
+        ) : (
+          <Text dimColor>{part.text}</Text>
         ),
-        pace ? (
-          <Text color={paceColor(pace)} dimColor={faded}>
-            {` ${formatPace(pace)}`}
-          </Text>
-        ) : null,
-        left ? (
-          <Text color={isRunOut ? 'error' : share === null ? 'subtle' : leftLevel(share)} dimColor={faded}>
-            {isRunOut ? ` ⚠ ${left}` : ` ${left}`}
-          </Text>
-        ) : null,
-      ]
+      )
     }
 
     const dot = <Text dimColor>{'  ·  '}</Text>
@@ -536,7 +553,7 @@ export const register: Register = on => {
             {ACTIVITY_GLYPH[activity]}
           </Text>
           <Text wrap="truncate-end">
-            {meter(meters[0]!)}
+            {meter(meters[0]!, CONTEXT_CELLS)}
             {dot}
             {meter(meters[1]!)}
             {dot}

@@ -31,6 +31,8 @@ export type Words = {
   runsOut: (span: string, before: string) => string
   left: (span: string, at: string, limit: string) => string
   leftColors: string
+  paceMark: string
+  forecast: (percent: string) => string
   noCache: string
   cache: (share: string, read: string, written: string, uncached: string) => string
   cacheSession: (share: string, read: string, total: string) => string
@@ -60,7 +62,7 @@ export const ENGLISH = {
   notRead: 'not read in this session yet',
   context: 'Context {percent}',
   contextOf: 'Context {percent}: {tokens} of {window}',
-  contextOfPoint: "Context {percent} of the auto-compact point: {tokens} of {point}\nThe model's window is {window} ({ofWindow} used); past the mark the conversation is compacted.",
+  contextOfPoint: "Context {percent} of the auto-compact point: {tokens} of {point}\nThe model's window is {window} ({ofWindow} used); past the notches the conversation is compacted.",
   ahead: 'Pace: {points}% ahead of an even spend',
   under: 'Pace: {points}% under an even spend',
   even: 'Pace: on an even spend',
@@ -70,6 +72,8 @@ export const ENGLISH = {
   runsOut: 'At this rate it runs out in {span}, {before} before the reset.',
   left: 'Resets in {span}, at {at}: the {limit} starts again from 0%.',
   leftColors: 'The time turns from red to green as the reset comes near.',
+  paceMark: 'The notches mark where an even spend would stand by now; the fill is colored by the pace.',
+  forecast: 'The faint run past the fill: about {percent} by the reset at this rate.',
   noCache: 'Prompt cache: no turn has ended yet in this session.',
   cache: "Prompt cache: {share} of the last turn's input came from the cache ({read} read, {written} written, {uncached} uncached).",
   cacheSession: 'This session: {share} ({read} of {total} input tokens).',
@@ -107,6 +111,8 @@ export const wordsOf = (table: Table): Words => {
     runsOut: (span, before) => say('runsOut', { span, before }),
     left: (span, at, limit) => say('left', { span, at, limit }),
     leftColors: say('leftColors'),
+    paceMark: say('paceMark'),
+    forecast: percent => say('forecast', { percent }),
     noCache: say('noCache'),
     cache: (share, read, written, uncached) => say('cache', { share, read, written, uncached }),
     cacheSession: (share, read, total) => say('cacheSession', { share, read, total }),

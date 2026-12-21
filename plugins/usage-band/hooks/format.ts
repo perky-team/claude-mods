@@ -111,41 +111,112 @@ export const formatReset = (iso: string | null): string => {
   return `${two(d.getHours())}:${two(d.getMinutes())} ${two(d.getDate())}.${two(d.getMonth() + 1)}`
 }
 
-export const BAR_CELLS = 10
+// A limit's bar: wide enough for the percent, the pace and the time over it.
+export const BAR_CELLS = 20
+// The context's bar holds the percent alone: short, so the row fits a terminal.
+export const CONTEXT_CELLS = 12
 
 // How many of the bar's cells are filled; any use at all shows one cell.
-export const filledCells = (percent: number | null): number => {
+export const filledCells = (percent: number | null, cells: number = BAR_CELLS): number => {
   if (percent === null || percent <= 0) {
     return 0
   }
 
-  return Math.min(BAR_CELLS, Math.max(1, Math.round((percent / 100) * BAR_CELLS)))
+  return Math.min(cells, Math.max(1, Math.round((percent / 100) * cells)))
 }
 
-// The bar's cells as runs of one look, with the percent written over its
-// middle cells: the row keeps its width. `label` marks the figure's cells,
-// `filled` whether a cell stands in the fill.
-export type BarRun = { text: string; filled: boolean; label: boolean; past?: boolean }
+// The bar's cells as runs of one look, with its figures written over them:
+// the percent at the start, the pace in the middle, the time at the end, so
+// the row keeps its width. `label` marks a figure's cells, `tag` which figure
+// past the percent; `filled` whether a cell stands in the fill, `past` a cell
+// past the mark, `ahead` a cell of the forecast past the fill, `notch` the
+// cell of a mark.
+export type BarRun = {
+  text: string
+  filled: boolean
+  label: boolean
+  tag?: 'pace' | 'left'
+  past?: boolean
+  ahead?: boolean
+  notch?: boolean
+}
+
+// The cell a mark at `share` (0 to 1) of the bar stands in; none at either end.
+const notchCell = (share: number | undefined, cells: number): number | null =>
+  share === undefined || share <= 0 || share >= 1 ? null : Math.min(cells - 1, Math.floor(share * cells))
 
 // `fillShare` (0 to 1) fills the bar apart from the figure written over it, and
 // `mark` (0 to 1) is where the bar's cells turn to dots: the context's bar
 // runs over the model's whole window, its figure and its mark are of the
-// auto-compact point.
-export const barRuns = (percent: number | null, fillShare?: number, mark?: number): BarRun[] => {
-  const filled = fillShare === undefined ? filledCells(percent) : fillShare <= 0 ? 0 : Math.min(BAR_CELLS, Math.max(1, Math.round(fillShare * BAR_CELLS)))
-  const markCell = mark === undefined ? BAR_CELLS : Math.round(mark * BAR_CELLS)
-  const label = percent === null ? '' : formatPercent(percent)
-  const start = Math.floor((BAR_CELLS - label.length) / 2)
+// auto-compact point. A limit's bar has its `pace` mark (0 to 1, where an even
+// spend stands by now), its `forecast` (0 to 1 and on, where the use stands
+// at the reset), and its pace and time as `tags`. A mark is a notch, `│`, in
+// its cell, unless a figure is there. A tag with no room clear of the others is
+// left out. The bar has `cells` cells.
+export const barRuns = (
+  percent: number | null,
+  fillShare?: number,
+  mark?: number,
+  { pace, forecast, tags = {}, cells = BAR_CELLS }: { pace?: number; forecast?: number; tags?: { pace?: string; left?: string }; cells?: number } = {},
+): BarRun[] => {
+  const filled = fillShare === undefined ? filledCells(percent, cells) : fillShare <= 0 ? 0 : Math.min(cells, Math.max(1, Math.round(fillShare * cells)))
+  const markCell = mark === undefined ? cells : Math.round(mark * cells)
+  const aheadCells = forecast === undefined || forecast <= 0 ? 0 : Math.min(cells, Math.max(1, Math.round(forecast * cells)))
+  const notches = [notchCell(mark, cells), notchCell(pace, cells)]
+  // What each cell has written over it, and of which figure.
+  const written: ({ char: string; tag?: 'pace' | 'left' } | undefined)[] = Array.from({ length: cells }, () => undefined)
+  const write = (text: string, from: number, tag?: 'pace' | 'left') => {
+    const chars = [...text]
+
+    if (from >= 0 && from + chars.length <= cells && chars.every((_, i) => written[from + i] === undefined && written[from + i - 1] === undefined && written[from + i + 1] === undefined)) {
+      chars.forEach((char, i) => (written[from + i] = { char, ...(tag ? { tag } : {}) }))
+    }
+  }
+
+  if (percent !== null) {
+    write(formatPercent(percent), 0)
+  }
+
+  if (tags.left) {
+    write(tags.left, cells - [...tags.left].length, 'left')
+  }
+
+  // The pace in the middle of the room the other two leave, a cell clear of each.
+  if (tags.pace) {
+    const first = written.findIndex(over => over === undefined) + 1
+    const last = (tags.left ? written.findIndex(over => over?.tag === 'left') : cells + 1) - 2
+
+    write(tags.pace, first + Math.floor((last - first + 1 - [...tags.pace].length) / 2), 'pace')
+  }
+
   const runs: BarRun[] = []
 
-  for (let i = 0; i < BAR_CELLS; i++) {
-    const inLabel = i >= start && i < start + label.length
-    const past = i >= markCell && i >= filled && !inLabel
-    const cell = { filled: i < filled, label: inLabel, ...(past ? { past: true } : {}) }
-    const char = inLabel ? label[i - start]! : cell.filled ? '█' : past ? '·' : '░'
+  for (let i = 0; i < cells; i++) {
+    const over = written[i]
+    const inLabel = over !== undefined
+    const notch = !inLabel && notches.includes(i)
+    const past = !notch && i >= markCell && i >= filled && !inLabel
+    const ahead = !notch && !inLabel && i >= filled && i < aheadCells
+    const cell = {
+      filled: i < filled,
+      label: inLabel,
+      ...(over?.tag ? { tag: over.tag } : {}),
+      ...(past ? { past: true } : {}),
+      ...(ahead ? { ahead: true } : {}),
+      ...(notch ? { notch: true } : {}),
+    }
+    const char = over ? over.char : notch ? '│' : cell.filled ? '█' : ahead ? '▒' : past ? '·' : '░'
     const last = runs[runs.length - 1]
 
-    if (last && last.filled === cell.filled && last.label === cell.label && last.past === cell.past) {
+    if (
+      last &&
+      last.filled === cell.filled &&
+      last.label === cell.label &&
+      last.tag === cell.tag &&
+      last.past === cell.past &&
+      last.ahead === cell.ahead &&
+      last.notch === cell.notch
+    ) {
       last.text += char
     } else {
       runs.push({ text: char, ...cell })
@@ -310,6 +381,11 @@ export const formatPace = (pace: Pace): string => {
 
   return points > 0 ? `▲ +${points}%` : `▼ −${-points}%`
 }
+
+// A limit's fill is colored by its pace, as the badge is; with no pace, and
+// on the context's bar, by the figure.
+export const fillColor = (percent: number | null, pace: Pace | null): Level =>
+  pace === null ? barColor(percent) : paceColor(pace)
 
 export const paceColor = (pace: Pace): Level => {
   const points = Math.round(pace.delta)

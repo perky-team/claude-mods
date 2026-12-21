@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, forecastOf, runsOutIn, runsOutTitle, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, runsOutTitle, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 
@@ -59,31 +59,37 @@ test('the bar fills and colors by the percent', async () => {
   expect(filledCells(null)).toBe(0)
   expect(filledCells(0)).toBe(0)
   expect(filledCells(2)).toBe(1)
-  expect(filledCells(42)).toBe(4)
-  expect(filledCells(100)).toBe(10)
-  expect(filledCells(140)).toBe(10)
+  expect(filledCells(42)).toBe(8)
+  expect(filledCells(100)).toBe(20)
+  expect(filledCells(42, 12)).toBe(5)
+  expect(filledCells(140)).toBe(20)
   expect(barColor(42)).toBe('success')
   expect(barColor(70)).toBe('warning')
   expect(barColor(90)).toBe('error')
 })
 
-test('the percent is written over the middle cells, and the bar keeps its ten', async () => {
+test('the percent is written at the start of the bar, and the bar keeps its 20 cells', async () => {
   const cells = (percent: number | null) => barRuns(percent).map(run => run.text).join('')
 
-  expect(cells(42)).toBe('███42%░░░░')
-  expect(cells(5)).toBe('█░░░5%░░░░')
-  expect(cells(100)).toBe('███100%███')
-  expect(cells(0)).toBe('░░░░0%░░░░')
-  expect(cells(null)).toBe('░░░░░░░░░░')
+  expect(cells(42)).toBe('42%█████░░░░░░░░░░░░')
+  expect(cells(5)).toBe('5%' + '░'.repeat(18))
+  expect(cells(100)).toBe('100%' + '█'.repeat(16))
+  expect(cells(0)).toBe('0%' + '░'.repeat(18))
+  expect(cells(null)).toBe('░'.repeat(20))
   for (const percent of [null, 0, 3, 42, 99.6, 100, 140]) {
-    expect(cells(percent).length).toBe(10)
+    expect(cells(percent).length).toBe(20)
+    expect(barRuns(percent, undefined, undefined, { cells: 12 }).map(run => run.text).join('').length).toBe(12)
   }
   // Over the fill and over the track the figure is a run of its own.
   expect(barRuns(42)).toEqual([
-    { text: '███', filled: true, label: false },
-    { text: '4', filled: true, label: true },
-    { text: '2%', filled: false, label: true },
-    { text: '░░░░', filled: false, label: false },
+    { text: '42%', filled: true, label: true },
+    { text: '█████', filled: true, label: false },
+    { text: '░'.repeat(12), filled: false, label: false },
+  ])
+  expect(barRuns(1)).toEqual([
+    { text: '1', filled: true, label: true },
+    { text: '%', filled: false, label: true },
+    { text: '░'.repeat(18), filled: false, label: false },
   ])
 })
 
@@ -143,7 +149,7 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   // The clock stands 3 days 12 hours before the weekly reset, and 21 h 40 min
   // before the five-hour one.
   expect((await terminal.find({ type: 'Text', text: /▲/ }))?.text).toBe(
-    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% ⚠ 0:11:28  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
+    '42%██░░░░░░░  ·  31%███▲ +31%░░░21:40  ·  88%█▲ +38%│⚠ 0:11:28  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
   await terminal.unmount()
 
@@ -229,14 +235,62 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   expect(source).toContain('>01:20</text>')
   expect(source.includes('>03:00</text>')).toBe(false)
   expect(source).toContain('<title>At this rate it runs out in 1h 20m, 1h 40m before the reset.\nResets in 3h 00m, at ')
+  // The bar says what its marks are: the notches, the color, the forecast.
+  expect(source).toMatch(/<title>5-hour limit 60% · resets [^<]*\nThe notches mark where an even spend would stand by now; the fill is colored by the pace\.\nThe faint run past the fill: about 150% by the reset at this rate\.<\/title>/)
+  // The pace and the time inside it answer with their own.
+  expect(source).toContain('<title>Pace: 20% ahead of an even spend')
+  expect(source.indexOf('<title>Pace: 20%')).toBeGreaterThan(source.indexOf('<title>5-hour limit'))
   // The forecast runs to the end of the bar, in red.
-  expect(source).toMatch(/<rect [^>]*width="96"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
+  expect(source).toMatch(/<rect [^>]*width="200"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
 
   // The terminal writes it red after a warning sign, not in the colors of the reset.
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === ' ⚠ 01:20')
+  const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === '⚠ 01:20')
   await terminal.unmount()
   expect(time?.props.color).toBe('error')
+})
+
+test('a limit fill is colored by its pace, the context by its figure', async () => {
+  expect(fillColor(17, { expected: 5, delta: 12 })).toBe('error')
+  expect(fillColor(17, { expected: 12, delta: 5 })).toBe('warning')
+  expect(fillColor(95, { expected: 96, delta: -1 })).toBe('success')
+  expect(fillColor(95, null)).toBe('error')
+  expect(fillColor(30, null)).toBe('success')
+
+  const fill = (pace: { expected: number; delta: number } | null) =>
+    barsSvg([{ percent: 30, left: '', leftShare: null, pace }]).source.match(/<rect [^>]*width="60"[^>]*>/)?.[0]
+  expect(fill({ expected: 18, delta: 12 })).toContain('fill="#ef4444"')
+  expect(fill({ expected: 25, delta: 5 })).toContain('fill="#f59e0b"')
+  expect(fill(null)).toContain('fill="#22c55e"')
+})
+
+test('the terminal bar notches its marks and shades the forecast', async () => {
+  const cells = (...args: Parameters<typeof barRuns>) => barRuns(...args).map(run => run.text).join('')
+  const kinds = (...args: Parameters<typeof barRuns>) => barRuns(...args).map(run => [run.text, run.notch ?? false, run.ahead ?? false])
+
+  // The pace mark at 70%: its cell is a notch; none in the figure, nor at either end.
+  expect(cells(20, undefined, undefined, { pace: 0.7 })).toBe('20%█' + '░'.repeat(10) + '│' + '░'.repeat(5))
+  expect(cells(20, undefined, undefined, { pace: 0.1 })).toBe('20%█' + '░'.repeat(16))
+  expect(cells(20, undefined, undefined, { pace: 0 })).toBe('20%█' + '░'.repeat(16))
+  expect(cells(20, undefined, undefined, { pace: 1 })).toBe('20%█' + '░'.repeat(16))
+  // The forecast shades the cells past the fill, up to its share; a notch stays on top.
+  expect(cells(20, undefined, undefined, { forecast: 0.9 })).toBe('20%█' + '▒'.repeat(14) + '░░')
+  expect(kinds(20, undefined, undefined, { pace: 0.7, forecast: 1.5 })).toEqual([
+    ['20%', false, false], ['█', false, false], ['▒'.repeat(10), false, true], ['│', true, false], ['▒'.repeat(5), false, true],
+  ])
+  // The auto-compact mark: a notch, then the dots.
+  expect(cells(90, 0.36, 0.8)).toBe('90%████░░░░░░░░░│···')
+  expect(cells(90, 0.36, 0.8, { cells: 12 })).toBe('90%█░░░░░│··')
+
+  // The pace in the middle of the room the percent and the time leave, the
+  // time at the end; each a run of its own, over the fill or the track.
+  expect(cells(31, undefined, undefined, { tags: { pace: '▲ +31%', left: '21:40' } })).toBe('31%███▲ +31%░░░21:40')
+  expect(barRuns(31, undefined, undefined, { tags: { pace: '▲ +31%', left: '21:40' } }).map(run => [run.text, run.tag ?? null, run.filled])).toEqual([
+    ['31%', null, true], ['███', null, true], ['▲ +31%', 'pace', false], ['░░░', null, false], ['21:40', 'left', false],
+  ])
+  expect(cells(88, undefined, undefined, { tags: { pace: '▲ +38%', left: '⚠ 0:11:28' } })).toBe('88%█▲ +38%█⚠ 0:11:28')
+  // A pace with no room clear of the others is left out.
+  expect(cells(88, undefined, undefined, { tags: { pace: '▲ +38888%', left: '⚠ 0:11:28' } })).toBe('88%████████⚠ 0:11:28')
 })
 
 test('the time passed is the share of the window behind the clock', async () => {
@@ -296,7 +350,7 @@ test('the time left is colored in proportion: red far, amber half way, green nea
   expect(leftShare(null, FIVE_HOURS_MS, reset)).toBe(null)
 })
 
-test('the picture writes the percent in each bar, then the pace and the time left', async () => {
+test('the picture writes the percent, the pace and the time left inside each bar', async () => {
   const picture = barsSvg(
     [
       { percent: 42, left: '', leftShare: null, pace: null },
@@ -305,6 +359,8 @@ test('the picture writes the percent in each bar, then the pace and the time lef
     ],
   )
   const count = (part: string) => picture.source.split(part).length - 1
+  const text = (figure: string) => new RegExp(`<text [^>]*>${figure.replace(/[+]/g, '\\+')}</text>`).exec(picture.source)?.[0] ?? ''
+  const at = (figure: string) => Number(/ x="([\d.]+)"/.exec(text(figure))?.[1])
 
   expect(picture.source.startsWith('<svg ')).toBe(true)
   expect(picture.source.endsWith('</svg>')).toBe(true)
@@ -312,35 +368,33 @@ test('the picture writes the percent in each bar, then the pace and the time lef
   expect(picture.source.includes('undefined')).toBe(false)
   // Three level tracks and three fills, nothing else drawn as a bar.
   expect(count('height="14"')).toBe(6)
-  // Each percent once, in one light color and a dark outline over whatever is
-  // under it; two times left and two paces.
+  // Each percent, two paces and two times left, all inside the bars, each in
+  // a dark outline over whatever is under it.
   expect(count('<text')).toBe(7)
+  expect(count('stroke="#111827" stroke-width="3"')).toBe(7)
   expect(count('<clipPath')).toBe(0)
   expect(/fill="#f4f4f5" stroke="#111827" stroke-width="3"[^>]*paint-order="stroke">42%</.test(picture.source)).toBe(true)
   expect(picture.source.includes('fill="#22c55e"/>')).toBe(true)
-  // The figure stands in the middle of its bar, which keeps its width.
-  expect(/<text [^>]*? x="49" [^>]*>42%</.test(picture.source)).toBe(true)
-  // A dot between one meter and the next.
+  // A dot between one meter and the next, and nothing after a bar.
   expect(count('<circle')).toBe(2)
-  expect(picture.source.includes('>▼ −9%<')).toBe(true)
-  // The pace stands before the time left.
-  expect(picture.source.indexOf('>▼ −9%<') < picture.source.indexOf('>04:55<')).toBe(true)
-  expect(picture.source.includes('fill="#ef4444">04:55<')).toBe(true)
-  expect(picture.source.includes('fill="#22c55e">6:12:41<')).toBe(true)
-
-  // The space is the same on both sides of each dot: 11 from the edge of what
-  // stands before it, 11 to the bar after it.
+  const bars = [...picture.source.matchAll(/<rect [^>]*?x="([\d.]+)" y="4" width="200"/g)].map(m => Number(m[1]))
   const dots = [...picture.source.matchAll(/<circle [^>]*?cx="([\d.]+)"/g)].map(m => Number(m[1]))
-  const bars = [...picture.source.matchAll(/<rect [^>]*?x="([\d.]+)" y="4" width="96"/g)].map(m => Number(m[1]))
   expect(bars.length).toBe(3)
-  expect(Math.round((dots[0]! - (bars[0]! + 96)) * 10) / 10).toBe(11)
-  expect(Math.round((bars[1]! - dots[0]!) * 10) / 10).toBe(11)
-  expect(Math.round((bars[2]! - dots[1]!) * 10) / 10).toBe(11)
-  // The second dot stands 11 past the end of "04:55", whose width the picture fixes.
-  const time = /<text [^>]*?x="([\d.]+)"[^>]*textLength="([\d.]+)"[^>]*>04:55</.exec(picture.source)!
-  expect(Number(time[2])).toBe(textWidth('04:55'))
-  expect(Math.round((dots[1]! - (Number(time[1]) + Number(time[2]))) * 10) / 10).toBe(11)
-  expect(picture.source.includes('>▲ +37%<')).toBe(true)
+  expect(dots.map((dot, i) => Math.round((dot - (bars[i]! + 200)) * 10) / 10)).toEqual([11, 11])
+  expect(dots.map((dot, i) => Math.round((bars[i + 1]! - dot) * 10) / 10)).toEqual([11, 11])
+  expect(Math.round(picture.width - (bars[2]! + 200))).toBe(1)
+  // The percent at the start of its bar, the pace in the middle, the time at the end.
+  expect(text('42%')).toContain('text-anchor="start"')
+  expect(at('42%')).toBe(bars[0]! + 7)
+  expect(text('▼ −9%')).toContain('text-anchor="middle"')
+  expect(at('▼ −9%')).toBe(bars[1]! + 100)
+  expect(text('04:55')).toContain('text-anchor="end"')
+  expect(at('04:55')).toBe(bars[1]! + 193)
+  expect(at('▲ +37%')).toBe(bars[2]! + 100)
+  // The pace is light, as the percent: the fill has its color; the time keeps its own.
+  expect(text('▼ −9%')).toContain('fill="#f4f4f5"')
+  expect(text('04:55')).toContain('fill="#ef4444"')
+  expect(text('6:12:41')).toContain('fill="#22c55e"')
 
   const empty = barsSvg([{ percent: null, left: '', leftShare: null, pace: null }])
   expect(empty.source.includes('NaN')).toBe(false)
@@ -361,7 +415,7 @@ test('figures the engine does not have yet show as a dash', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect((await ui.find({ type: 'Text', text: /░/ }))?.text).toBe('░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /░/ }))?.text).toBe('░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -382,10 +436,10 @@ test('the time left moves by itself, on the 30-second timer', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 02:00  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░02:00  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
 
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 01:59  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░01:59  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -406,7 +460,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /·/ }))?.text).toBe(
-    '███42%░░░░  ·  ░░░░░░░░░░  ·  ███88%███░ ▼ −11% 0:01:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
+    '42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  88%██▼ −11%██0:01:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
 
   await ui.unmount()
@@ -414,7 +468,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
   // No session started here, so no 30-second timer runs: a new drawing reads the clock.
   await clock.advance(2 * 60 * 60 * 1000)
   const later = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await later.find({ type: 'Text', text: /·/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await later.find({ type: 'Text', text: /·/ }))?.text).toBe('42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await later.unmount()
 })
 
@@ -443,12 +497,12 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 2  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 2  ·  ▣ 0')
 
   // Both finish: the 30-second timer counts again and the note reads zero.
   list = list.map(agent => ({ ...agent, status: 'completed' }))
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /█/ }))?.text).toBe('42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 
   // The picture draws the agent mark itself and writes only the number.
@@ -457,7 +511,7 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
     [{ text: '2', color: '#60a5fa', icon: 'agents' }],
   )
   expect(picture.source.includes('fill="#60a5fa">2<')).toBe(true)
-  expect(picture.source.includes('x="119.7" y="6" width="11.6" height="10" rx="3" fill="none" stroke="#60a5fa"')).toBe(true)
+  expect(picture.source.includes('x="223.7" y="6" width="11.6" height="10" rx="3" fill="none" stroke="#60a5fa"')).toBe(true)
   expect(picture.source.includes('◉')).toBe(false)
 })
 
@@ -590,7 +644,7 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect(contrast(lightTwin('#f4f4f5'), lightTwin('#111827')) >= 4.5).toBe(true)
 
   const picture = barsSvg(
-    [{ percent: 42, left: '04:55', leftShare: 1, pace: { expected: 40, delta: 2 } }],
+    [{ percent: 42, left: '04:55', leftShare: 1, pace: { expected: 44, delta: -2 } }],
     [{ text: '0', icon: 'agents' }],
   )
 
@@ -622,9 +676,9 @@ test('limits not read for five minutes are drawn faded, with their age', async (
       // The 5-hour figure's cells: dim once stale; the context's never.
       const texts = await ui.findAll({ type: 'Text' })
       const limit = texts.find(text => text.text === '32%')
-      // The context's figure begins "4" over its fill: 42% and 44% alike.
-      const context = texts.find(text => text.text === '4')
-      expect([limit?.text, context?.text]).toEqual(['32%', '4'])
+      // The context's figure, 42% or 44%, over its fill.
+      const context = texts.find(text => /^4\d%$/.test(text.text))
+      expect([limit?.text, context?.text.length]).toEqual(['32%', 3])
       const state = { limit: limit?.props.dimColor === true, context: context?.props.dimColor === true }
       await ui.unmount()
 
@@ -790,6 +844,10 @@ test('on a phone each meter has a row and a name, and a button says what they me
   await phone.press({ key: 'explain' })
   expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit 60%/ }))).toBeTruthy()
   expect((await phone.find({ type: 'Text', text: /^Pace: 20% ahead of an even spend$/ }))).toBeTruthy()
+  // The bar's own lines under its name, each a line of its own, dimmed as the others.
+  expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit 60%[^\n]*$/ }))).toBeTruthy()
+  const notches = await phone.find({ type: 'Text', text: /^The notches mark where an even spend would stand by now/ })
+  expect(notches?.props.dimColor).toBe(true)
   expect((await phone.find({ type: 'Text', text: /^Resets in 3h 00m/ }))).toBeTruthy()
 
   await phone.press({ key: 'explain' })
@@ -1044,8 +1102,8 @@ test('the terminal draws the notes and the time left in theme colors', async ($,
   expect(color('⛁ 90%')).toBe('success')
   expect(color('◉ 1')).toBe('suggestion')
   expect(color('▣ 1')).toBe('suggestion')
-  expect(color(' 00:50')).toBe('success')
-  expect(color(' 6:00:50')).toBe('error')
+  expect(color('00:50')).toBe('success')
+  expect(color('6:00:50')).toBe('error')
   // No hex in the terminal's line.
   expect(texts.some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
   await ui.unmount()
@@ -1101,13 +1159,13 @@ test('/clear starts the prompt cache and the context over', async ($, on) => {
     return text
   }
 
-  expect(await line()).toBe('███42%░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ 90%  ·  ◉ 0  ·  ▣ 0')
+  expect(await line()).toBe('42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ 90%  ·  ◉ 0  ·  ▣ 0')
 
   // Another end leaves them; /clear starts them over.
   await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
   expect((await line())?.includes('⛁ 90%')).toBe(true)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
-  expect(await line()).toBe('░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect(await line()).toBe('░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
 })
 
 test('a store or an agent list that fails leaves the row as it was', async ($, on) => {
@@ -1141,7 +1199,7 @@ test('a store or an agent list that fails leaves the row as it was', async ($, o
   await clock.advance(30 * 1000)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /◉/ }))?.text).toBe('███42%░░░░  ·  ███32%░░░░ ▼ −28% 02:00  ·  ░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /◉/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░02:00  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -1182,7 +1240,7 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   expect(figures.fillShare).toBe(0.3589)
   expect(figures.mark).toBe(0.4)
   expect(figures.title).toBe(
-    "Context 90% of the auto-compact point: 359K of 400K\nThe model's window is 1M (36% used); past the mark the conversation is compacted.",
+    "Context 90% of the auto-compact point: 359K of 400K\nThe model's window is 1M (36% used); past the notches the conversation is compacted.",
   )
   // Compacted at the window's end: the share of the window, no mark.
   expect(contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 })).toEqual({ percent: 45.9807, title: 'Context 46%: 460K of 1M' })
@@ -1190,8 +1248,11 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   expect(contextFigures(35, null)).toEqual({ percent: 35, title: 'Context 35%' })
 
   // The terminal: the fill of the window, the figure of the point, dots past it.
-  expect(barRuns(90, 0.3589, 0.4).map(r => r.text).join('')).toBe('███90%····')
-  expect(barRuns(90, 0.3589, 0.4).at(-1)).toEqual({ text: '····', filled: false, label: false, past: true })
+  expect(barRuns(90, 0.3589, 0.4).map(r => r.text).join('')).toBe('90%████░│···········')
+  expect(barRuns(90, 0.3589, 0.4).slice(-2)).toEqual([
+    { text: '│', filled: false, label: false, notch: true },
+    { text: '·'.repeat(11), filled: false, label: false, past: true },
+  ])
 
   // From the engine: a measure of the context reads the breakdown.
   let breakdown: Record<string, unknown> | undefined = { totalTokens: 358900, rawMaxTokens: 400000, maxTokens: 400000, percentage: 90, categories: [] }
@@ -1207,14 +1268,14 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
 
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect((await terminal.find({ type: 'Text', text: /█/ }))?.text.startsWith('███90%····')).toBe(true)
+  expect((await terminal.find({ type: 'Text', text: /█/ }))?.text.startsWith('90%█│·······  ·  ')).toBe(true)
   await terminal.unmount()
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
 
   // The mark at 40% of the bar, hatching past it, the figure of the point.
-  expect(picture.includes('stroke="#f4f4f5" stroke-width="1.6"')).toBe(true)
+  expect(picture).toMatch(/<path [^>]*d="M77.5 0H84.5L81 4ZM77.5 22H84.5L81 18Z" fill="#f4f4f5"/)
   expect(picture.includes('stroke-opacity="0.45"')).toBe(true)
   expect(picture.includes('>90%</text>')).toBe(true)
   expect(picture.includes('<title>Context 90% of the auto-compact point: 359K of 400K')).toBe(true)
@@ -1227,7 +1288,7 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   const plain = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const flat = String((await plain.findAll({ type: 'Svg' })).at(-1)?.props.source)
 
-  expect(flat.includes('stroke-width="1.6"')).toBe(false)
+  expect(flat.includes(' 4ZM')).toBe(false)
   expect(flat.includes('>35%</text>')).toBe(true)
   await plain.unmount()
 })
@@ -1251,40 +1312,40 @@ test('a compaction and a new auto-compact point show at once, with no turn after
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const bar = async () => (await ui.find({ type: 'Text', text: /█|░/ }))?.text.slice(0, 10)
+  const bar = async () => (await ui.find({ type: 'Text', text: /█|░/ }))?.text.slice(0, 12)
 
-  expect(await bar()).toBe('███50%░░░░')
+  expect(await bar()).toBe('50%███░░░░░░')
 
   // A refused compaction leaves the bar as it was.
   breakdown = { ...breakdown, totalTokens: 30000 }
   skip = 'nothing to compact'
   await $.session.compact({ trigger: 'manual', messages: summary })
-  expect(await bar()).toBe('███50%░░░░')
+  expect(await bar()).toBe('50%███░░░░░░')
 
   // A subagent's own compaction, or one computed ahead of time, is not the
   // main conversation's.
   skip = undefined
   await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: summary })
   await $.session.compact({ trigger: 'precompute', messages: summary })
-  expect(await bar()).toBe('███50%░░░░')
+  expect(await bar()).toBe('50%███░░░░░░')
 
   // /compact: counted again as soon as it is done.
   await $.session.compact({ trigger: 'manual', messages: summary })
-  expect(await bar()).toBe('█░░░3%░░░░')
+  expect(await bar()).toBe('3%░░░░░░░░░░')
 
   // /autocompact 400000: no event, the 30-second timer finds the new point.
   breakdown = { ...breakdown, rawMaxTokens: 400000 }
   await clock.advance(30 * 1000)
-  expect(await bar()).toBe('█░░░8%····')
+  expect(await bar()).toBe('8%░░│·······')
 
   // A breakdown that fails once keeps the last count, mark and all.
   broken = true
   breakdown = { ...breakdown, totalTokens: 200000 }
   await clock.advance(30 * 1000)
-  expect(await bar()).toBe('█░░░8%····')
+  expect(await bar()).toBe('8%░░│·······')
   broken = false
   await clock.advance(30 * 1000)
-  expect(await bar()).toBe('██░50%····')
+  expect(await bar()).toBe('50%░│·······')
   await ui.unmount()
 })
 
