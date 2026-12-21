@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.1 - 2026-12-21
+
+### Fixed
+
+- The desktop app's own message after a failure ("Something went wrong while you were working. Please continue from where you left off."), which it sends as if the person typed it, was taken for the person's words: an English sample that turned the words English for a Russian speaker. It no longer counts, nor does such a sample an earlier version kept.
+
 ## 2.1.0 - 2026-12-18
 
 ### Changed

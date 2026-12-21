@@ -18,6 +18,13 @@ test('a message leaves its own words: no wrapper, comment, quote, code or link',
   }
 })
 
+test('the desktop app\'s word to go on after a failure is not the person\'s', () => {
+  expect(ownWords('Something went wrong while you were working. Please continue from where you left off.')).toBe('')
+  // As a sample of an earlier version kept it.
+  expect(withSample(['почини тест'], 'Something went wrong while you were work')).toEqual(['почини тест'])
+  expect(ownWords('Something went wrong with the build, look')).toBe('Something went wrong with the build, loo')
+})
+
 test('a sample is the start of a message, the latest five are kept', () => {
   expect(ownWords('очень длинное сообщение '.repeat(9)).length).toBe(40)
   // The cut falls inside the emoji: no half of it stays.

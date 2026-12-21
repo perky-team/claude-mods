@@ -9,8 +9,9 @@ const DENSE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Ha
 const count = (text: string, signs: RegExp): number => text.match(signs)?.length ?? 0
 
 // Texts the app or a mod puts in the person's place: the summary of a
-// compacted conversation, a skill's text, a mod's message.
-const NOT_OWN = /^([/<[]|This session is being continued from|Base directory for this skill|The \S+ plugin sent a message|(⚠ )?task-watch\b)/
+// compacted conversation, a skill's text, a mod's message, and the desktop
+// app's own word to go on after a failure (its start alone, as a sample keeps).
+const NOT_OWN = /^([/<[]|This session is being continued from|Base directory for this skill|The \S+ plugin sent a message|(⚠ )?task-watch\b|Something went wrong while you were)/
 
 // The start of a message in the person's own words: what the app wraps around
 // it, comments, quotes, code and links are often in another language. Empty
