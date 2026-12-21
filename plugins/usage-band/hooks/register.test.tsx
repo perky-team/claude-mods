@@ -1,8 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
-import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, runsOutTitle, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
+import { barsSvg, lightTwin, textWidth } from './svg'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, runsOutTitle, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 
@@ -149,7 +149,7 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   // The clock stands 3 days 12 hours before the weekly reset, and 21 h 40 min
   // before the five-hour one.
   expect((await terminal.find({ type: 'Text', text: /▲/ }))?.text).toBe(
-    '42%██░░░░░░░  ·  31%███▲ +31%░░░21:40  ·  88%█▲ +38%│⚠ 0:11:28  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
+    '42%██░░░░░░░  ·  31%███▲ +31%░░░21:40  ·  88%██▲ +38%██0:12:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
   await terminal.unmount()
 
@@ -167,8 +167,8 @@ test('the pace badge and the time left each say what they mean', async () => {
 
   expect(paceTitle('5-hour limit', { percentUsed: 60, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
     'Pace: 20% ahead of an even spend\n' +
-      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 60%.\n' +
-      'At this rate it runs out in 1h 20m, 1h 40m before the reset.',
+      // The time in the bar says when it runs out: this leaves it to that.
+      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 60%.',
   )
   expect(paceTitle('5-hour limit', { percentUsed: 30, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
     'Pace: 10% under an even spend\n' +
@@ -181,7 +181,7 @@ test('the pace badge and the time left each say what they mean', async () => {
   expect(formatSpan(45 * 60 * 1000)).toBe('45m')
 
   const picture = barsSvg([
-    { percent: 60, left: '03:00', leftShare: 0.6, pace: { expected: 40, delta: 20 }, title: 'Bar', paceTitle: 'Badge', leftTitle: 'Time' },
+    { percent: 60, left: '03:00', pace: { expected: 40, delta: 20 }, title: 'Bar', paceTitle: 'Badge', leftTitle: 'Time' },
   ])
 
   expect(picture.source.includes('<title>Bar</title>')).toBe(true)
@@ -232,22 +232,92 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   await desktop.unmount()
 
-  expect(source).toContain('>01:20</text>')
+  // The engine's 59 is anything from 59 to 60: reckoned from 59.5.
+  expect(source).toContain('>01:22</text>')
   expect(source.includes('>03:00</text>')).toBe(false)
-  expect(source).toContain('<title>At this rate it runs out in 1h 20m, 1h 40m before the reset.\nResets in 3h 00m, at ')
+  expect(source).toContain('<title>At this rate it runs out in 1h 22m, 1h 38m before the reset.\nResets in 3h 00m, at ')
   // The bar says what its marks are: the notches, the color, the forecast.
-  expect(source).toMatch(/<title>5-hour limit 60% · resets [^<]*\nThe notches mark where an even spend would stand by now; the fill is colored by the pace\.\nThe faint run past the fill: about 150% by the reset at this rate\.<\/title>/)
+  expect(source).toMatch(/<title>5-hour limit 60% · resets [^<]*\nThe notches mark where an even spend would stand by now; the fill is colored by the pace\.\nThe faint run past the fill: about 149% by the reset at this rate\.<\/title>/)
   // The pace and the time inside it answer with their own.
   expect(source).toContain('<title>Pace: 20% ahead of an even spend')
   expect(source.indexOf('<title>Pace: 20%')).toBeGreaterThan(source.indexOf('<title>5-hour limit'))
   // The forecast runs to the end of the bar, red like the fill of a fast pace.
   expect(source).toMatch(/<rect [^>]*width="180"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
 
-  // The terminal writes it red after a warning sign, not in the colors of the reset.
+  // The terminal writes it red, not in the colors of the reset.
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === '⚠ 01:20')
+  const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === '01:22')
   await terminal.unmount()
   expect(time?.props.color).toBe('error')
+
+  // A phone says when it runs out once, not under the pace as well.
+  const phone = await $.ui.mount({ ...BAND, surface: 'mobile' })
+  await phone.press({ key: 'explain' })
+  const said = (await phone.findAll({ type: 'Text' })).filter(t => /^ *At this rate it runs out/.test(t.text))
+  await phone.unmount()
+  expect(said).toHaveLength(1)
+})
+
+test('the pace goes by the middle of the point the panel shows, and runs out only where the badge reads ahead', () => {
+  const reset = Date.parse(fiveHourReset)
+  const at = (minutes: number) => reset - FIVE_HOURS_MS + minutes * 60 * 1000
+  const read = (percentUsed: number) => toSnapshot({ context: {}, rateLimits: [{ kind: 'five_hour', percentUsed, resetsAt: fiveHourReset }] }, 0).fiveHour!
+
+  // The engine's whole 50 is 50 to 51: shown as the panel's 51, reckoned from 50.5.
+  expect(read(50)).toEqual({ percentUsed: 51, resetsAt: fiveHourReset, estimate: 50.5 })
+  expect(usedOf(read(50))).toBe(50.5)
+  // A figure with a fraction, 0 and 100 are as they come.
+  expect(read(50.3)).toEqual({ percentUsed: 50.3, resetsAt: fiveHourReset })
+  expect(usedOf(read(0))).toBe(0)
+  expect(usedOf(read(100))).toBe(100)
+
+  // The engine's 50 a minute past half way (the plan at 50.3%): taken from
+  // the top of the point it would be 0.7 ahead and run out; from its middle
+  // it is even, and lasts.
+  const even = read(50)
+  const half = at(150)
+  expect(formatPace(windowPace(even, FIVE_HOURS_MS, at(151))!)).toBe('= 0%')
+  expect(runsOutIn(even, FIVE_HOURS_MS, at(151))).toBe(null)
+  expect(runsOutIn({ percentUsed: 51, resetsAt: fiveHourReset }, FIVE_HOURS_MS, at(151))).not.toBe(null)
+  // A hair ahead, still "= 0%" on the badge: it lasts, as the badge says.
+  const hair = { percentUsed: 50.4, resetsAt: fiveHourReset }
+  expect(formatPace(windowPace(hair, FIVE_HOURS_MS, half)!)).toBe('= 0%')
+  expect(forecastOf(windowPace(hair, FIVE_HOURS_MS, half))).toBeGreaterThan(100)
+  expect(runsOutIn(hair, FIVE_HOURS_MS, half)).toBe(null)
+  expect(runsOutTitle(hair, FIVE_HOURS_MS, half)).toBe(undefined)
+  // A point ahead on the badge runs out.
+  expect(runsOutIn({ percentUsed: 51, resetsAt: fiveHourReset }, FIVE_HOURS_MS, half)).not.toBe(null)
+
+  // The engine's 99 is not used up: there is room until 100.
+  expect(paceTitle('limit', read(99), FIVE_HOURS_MS, at(290))).not.toContain('Used up')
+  expect(paceTitle('limit', read(100), FIVE_HOURS_MS, at(290))).toContain('Used up')
+})
+
+test('the pace tooltip says nothing of a rate the bar does not draw', () => {
+  const reset = Date.parse(fiveHourReset)
+  // Twenty minutes in, 8% used: too early for a forecast, so no run-out either.
+  const now = reset - FIVE_HOURS_MS + 20 * 60 * 1000
+  const limit = { percentUsed: 8, resetsAt: fiveHourReset }
+
+  expect(forecastOf(windowPace(limit, FIVE_HOURS_MS, now))).toBe(null)
+  expect(paceTitle('limit', limit, FIVE_HOURS_MS, now)).not.toContain('runs out')
+  expect(paceTitle('limit', limit, FIVE_HOURS_MS, now)).not.toContain('lasts')
+})
+
+test('a span reads the same whole minutes in the bar and in its tooltip', () => {
+  const span = (148 * 60 + 24) * 1000
+
+  expect(formatSpanHours(span)).toBe('02:29')
+  expect(formatSpan(span)).toBe('2h 29m')
+
+  // The run-out and the time before the reset add up to the time to the reset.
+  const reset = Date.parse(fiveHourReset)
+  const now = reset - 3 * 60 * 60 * 1000 + 17 * 1000
+  const limit = { percentUsed: 59.5, resetsAt: fiveHourReset }
+  const title = runsOutTitle(limit, FIVE_HOURS_MS, now)!
+  const [run, before] = [...title.matchAll(/(\d+)h (\d+)m/g)].map(m => Number(m[1]) * 60 + Number(m[2]))
+  expect(run! + before!).toBe(Math.ceil((reset - now) / 60000))
+  expect(formatSpanHours(runsOutIn(limit, FIVE_HOURS_MS, now)!)).toBe(`${String(Math.floor(run! / 60)).padStart(2, '0')}:${String(run! % 60).padStart(2, '0')}`)
 })
 
 test('an even spend nears 100% by the reset: its forecast is green like the fill, not an alarm', async ($, on) => {
@@ -284,7 +354,7 @@ test('a limit fill is colored by its pace, the context by its figure', async () 
   expect(fillColor(30, null)).toBe('success')
 
   const fill = (pace: { expected: number; delta: number } | null) =>
-    barsSvg([{ percent: 30, left: '', leftShare: null, pace }]).source.match(/<rect [^>]*width="54"[^>]*>/)?.[0]
+    barsSvg([{ percent: 30, left: '', pace }]).source.match(/<rect [^>]*width="54"[^>]*>/)?.[0]
   expect(fill({ expected: 18, delta: 12 })).toContain('fill="#ef4444"')
   expect(fill({ expected: 25, delta: 5 })).toContain('fill="#f59e0b"')
   expect(fill(null)).toContain('fill="#22c55e"')
@@ -358,30 +428,12 @@ test('the five-hour pace is the use against an even five-hour plan', async () =>
   expect(windowPace(null, FIVE_HOURS_MS, reset)).toBe(null)
 })
 
-test('the time left is colored in proportion: red far, amber half way, green near', async () => {
-  expect(leftColor(1)).toBe('#ef4444')
-  expect(leftColor(0.5)).toBe('#f59e0b')
-  expect(leftColor(0)).toBe('#22c55e')
-  // Half way between two stops is half way between their colors.
-  expect(leftColor(0.75)).toBe('#f27128')
-  expect(leftColor(0.25)).toBe('#8cb235')
-  expect(leftColor(2)).toBe('#ef4444')
-  expect(leftColor(-1)).toBe('#22c55e')
-
-  const reset = Date.parse(fiveHourReset)
-  const limit = { percentUsed: 10, resetsAt: fiveHourReset }
-
-  expect(leftShare(limit, FIVE_HOURS_MS, reset - FIVE_HOURS_MS)).toBe(1)
-  expect(leftShare(limit, FIVE_HOURS_MS, reset - FIVE_HOURS_MS / 4)).toBe(0.25)
-  expect(leftShare(null, FIVE_HOURS_MS, reset)).toBe(null)
-})
-
 test('the picture writes the percent, the pace and the time left inside each bar', async () => {
   const picture = barsSvg(
     [
-      { percent: 42, left: '', leftShare: null, pace: null },
-      { percent: 31.4, left: '04:55', leftShare: 1, pace: { expected: 40, delta: -8.6 } },
-      { percent: 87, left: '6:12:41', leftShare: 0, pace: { expected: 50, delta: 37 } },
+      { percent: 42, left: '', pace: null },
+      { percent: 31.4, left: '04:55', pace: { expected: 40, delta: -8.6 } },
+      { percent: 87, left: '6:12:41', pace: { expected: 50, delta: 37 } },
     ],
   )
   const count = (part: string) => picture.source.split(part).length - 1
@@ -417,12 +469,12 @@ test('the picture writes the percent, the pace and the time left inside each bar
   expect(text('04:55')).toContain('text-anchor="end"')
   expect(at('04:55')).toBe(bars[1]! + 173)
   expect(at('▲ +37%')).toBe(bars[2]! + 90)
-  // The pace is light, as the percent: the fill has its color; the time keeps its own.
+  // The pace and the time are light, as the percent: the fill has the color.
   expect(text('▼ −9%')).toContain('fill="#f4f4f5"')
-  expect(text('04:55')).toContain('fill="#ef4444"')
-  expect(text('6:12:41')).toContain('fill="#22c55e"')
+  expect(text('04:55')).toContain('fill="#f4f4f5"')
+  expect(text('6:12:41')).toContain('fill="#f4f4f5"')
 
-  const empty = barsSvg([{ percent: null, left: '', leftShare: null, pace: null }])
+  const empty = barsSvg([{ percent: null, left: '', pace: null }])
   expect(empty.source.includes('NaN')).toBe(false)
   expect(empty.source.includes('<text')).toBe(false)
   expect(empty.source.includes('<clipPath')).toBe(false)
@@ -465,7 +517,7 @@ test('the time left moves by itself, on the 30-second timer', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /02:00/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░02:00  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
 
   await clock.advance(60 * 1000)
-  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░01:59  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /01:59/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −29%│░░01:59  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -486,7 +538,7 @@ test('a window whose reset has passed draws empty, with no time and no pace', as
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /·/ }))?.text).toBe(
-    '42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  88%██▼ −11%██0:01:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
+    '42%██░░░░░░░  ·  ░░░░░░░░░░░░░░░░░░░░  ·  88%██▼ −12%██0:01:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
 
   await ui.unmount()
@@ -533,7 +585,7 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
 
   // The picture draws the agent mark itself and writes only the number.
   const picture = barsSvg(
-    [{ percent: 1, left: '', leftShare: null, pace: null }],
+    [{ percent: 1, left: '', pace: null }],
     [{ text: '2', color: '#60a5fa', icon: 'agents' }],
   )
   expect(picture.source.includes('fill="#60a5fa">2<')).toBe(true)
@@ -544,8 +596,8 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
 test('each part of the picture tells its figure to a resting pointer', async () => {
   const picture = barsSvg(
     [
-      { percent: 42, left: '', leftShare: null, pace: null, title: 'Context 42%' },
-      { percent: 71, left: '04:55', leftShare: 1, pace: null, title: '5-hour limit 71% <&>' },
+      { percent: 42, left: '', pace: null, title: 'Context 42%' },
+      { percent: 71, left: '04:55', pace: null, title: '5-hour limit 71% <&>' },
     ],
     [{ text: '0', icon: 'agents', title: 'Agents at work: 0' }],
   )
@@ -556,7 +608,7 @@ test('each part of the picture tells its figure to a resting pointer', async () 
   expect(picture.source.split('<g>').length).toBe(picture.source.split('</g>').length)
 
   // A part with no title is drawn bare.
-  expect(barsSvg([{ percent: 1, left: '', leftShare: null, pace: null }]).source.includes('<title>')).toBe(false)
+  expect(barsSvg([{ percent: 1, left: '', pace: null }]).source.includes('<title>')).toBe(false)
 })
 
 test('commands in the background are counted until the engine reports them ended', async ($, on) => {
@@ -633,7 +685,7 @@ test('commands in the background are counted until the engine reports them ended
   expect((await shown())?.endsWith('◉ 0  ·  ▣ 0')).toBe(true)
 
   const picture = barsSvg(
-    [{ percent: 1, left: '', leftShare: null, pace: null }],
+    [{ percent: 1, left: '', pace: null }],
     [{ text: '1', color: '#60a5fa', icon: 'commands', title: 'Background commands: 1' }],
   )
   expect(picture.source.includes('<title>Background commands: 1</title>')).toBe(true)
@@ -655,9 +707,8 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect(lightTwin('#22c55e')).toBe('#15803d')
   expect(lightTwin('#60a5fa')).toBe('#2563eb')
 
-  // The palette and every shade of the time-left gradient: at least 3:1 on a
-  // white ground and on the dark app's ground.
-  for (const color of ['#22c55e', '#f59e0b', '#ef4444', '#8b93a1', '#60a5fa', ...[0, 0.2, 0.4, 0.5, 0.6, 0.8, 1].map(leftColor)]) {
+  // The palette: at least 3:1 on a white ground and on the dark app's ground.
+  for (const color of ['#22c55e', '#f59e0b', '#ef4444', '#8b93a1', '#60a5fa']) {
     const twin = lightTwin(color)
 
     expect([color, contrast(twin, '#ffffff') >= 3]).toEqual([color, true])
@@ -670,7 +721,7 @@ test('every color has a darker twin for a light app, readable on both', async ()
   expect(contrast(lightTwin('#f4f4f5'), lightTwin('#111827')) >= 4.5).toBe(true)
 
   const picture = barsSvg(
-    [{ percent: 42, left: '04:55', leftShare: 1, pace: { expected: 44, delta: -2 } }],
+    [{ percent: 42, left: '04:55', pace: { expected: 44, delta: -2 } }],
     [{ text: '0', icon: 'agents' }],
   )
 
@@ -793,7 +844,12 @@ test('sessions share the freshest limits through the store', async ($, on) => {
   })
   // The engine's whole 35 and 88 read as the panel's 36 and 89.
   expect(await shownFiveHour()).toBe('36%')
-  expect(disk.get('limits')).toEqual({ ...other(36, await clock.now()), sevenDay: { percentUsed: 89, resetsAt: sevenDayReset } })
+  // With the middle of the point each stands for, for the pace.
+  expect(disk.get('limits')).toEqual({
+    fiveHour: { percentUsed: 36, resetsAt: fiveHourReset, estimate: 35.5 },
+    sevenDay: { percentUsed: 89, resetsAt: sevenDayReset, estimate: 88.5 },
+    at: await clock.now(),
+  })
 
   // Another session reads 40% later on: within 30 seconds this one shows it.
   await clock.advance(minute)
@@ -1069,7 +1125,7 @@ test('a bar is colored by the figure it writes', async () => {
   expect(barColor(null)).toBe('success')
 
   expect(barRuns(69.5).map(run => run.text).join('').includes('70%')).toBe(true)
-  const red = barsSvg([{ percent: 89.5, left: '', leftShare: null, pace: null }]).source
+  const red = barsSvg([{ percent: 89.5, left: '', pace: null }]).source
 
   expect(red.includes('fill="#ef4444"/>')).toBe(true)
   expect(red.includes('>90%<')).toBe(true)
@@ -1087,11 +1143,7 @@ test('the prompt cache figure: its thresholds, and the session line of its toolt
   )
 })
 
-test('the terminal draws the notes and the time left in theme colors', async ($, on) => {
-  expect(leftLevel(0)).toBe('success')
-  expect(leftLevel(0.5)).toBe('warning')
-  expect(leftLevel(1)).toBe('error')
-
+test('the terminal draws the notes in theme colors, the time left plain', async ($, on) => {
   const clock = mock.clock(on)
   // Fifty minutes of the five hours left; six days of the week.
   await clock.set(Date.parse(fiveHourReset) - 50 * 60 * 1000)
@@ -1128,8 +1180,9 @@ test('the terminal draws the notes and the time left in theme colors', async ($,
   expect(color('⛁ 90%')).toBe('success')
   expect(color('◉ 1')).toBe('suggestion')
   expect(color('▣ 1')).toBe('suggestion')
-  expect(color('00:50')).toBe('success')
-  expect(color('6:00:50')).toBe('error')
+  // The time to the reset is plain, however much of the window is ahead.
+  expect(color('00:50')).toBe(undefined)
+  expect(color('6:00:50')).toBe(undefined)
   // No hex in the terminal's line.
   expect(texts.some(t => String(t.props.color ?? '').startsWith('#'))).toBe(false)
   await ui.unmount()
@@ -1225,7 +1278,7 @@ test('a store or an agent list that fails leaves the row as it was', async ($, o
   await clock.advance(30 * 1000)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /◉/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −28%│░░02:00  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
+  expect((await ui.find({ type: 'Text', text: /◉/ }))?.text).toBe('42%██░░░░░░░  ·  32%███▼ −29%│░░02:00  ·  ░░░░░░░░░░░░░░░░░░░░  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0')
   await ui.unmount()
 })
 
@@ -1423,7 +1476,7 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
   // Told by what another session kept, before a word is typed here.
   const shown = await tips()
 
-  for (const said of [russian.about, russian.done, `${russian.fiveHour} 31% · [ru] resets`, russian.under(9), `[ru] Resets in 3${russian.units.hour} 00${russian.units.minute}`, russian.leftColors, russian.noCache, russian.agents(0), russian.commands(0)]) {
+  for (const said of [russian.about, russian.done, `${russian.fiveHour} 31% · [ru] resets`, russian.under(9), `[ru] Resets in 3${russian.units.hour} 00${russian.units.minute}`, russian.noCache, russian.agents(0), russian.commands(0)]) {
     expect([said, shown.includes(said)]).toEqual([said, true])
   }
 
@@ -1431,8 +1484,6 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
 
   expect(phone).toContain(russian.howFull)
   expect(phone).toContain(russian.signs)
-  // What the colors mean is said once.
-  expect(phone.split(russian.leftColors).length).toBe(2)
 
   // The first message here outweighs what was kept; a command or a notice says nothing.
   await $.prompt.submit({ text: 'перейди на русский', origin: { kind: 'task-notification' }, wait: false } as never)
@@ -1592,12 +1643,11 @@ test('the figures at their limits', () => {
   const pace = (delta: number) => paceColor({ expected: 50, delta })
 
   expect([0, 0.4, 1, 9, 10, 11, -5].map(pace)).toEqual(['success', 'success', 'warning', 'warning', 'error', 'error', 'success'])
-  expect([0, 0.3, 0.34, 0.66, 0.67, 1].map(leftLevel)).toEqual(['success', 'success', 'warning', 'warning', 'error', 'error'])
   expect([999, 1000, 9999].map(formatTokens)).toEqual(['999', '1K', '10K'])
   expect([0, 24, 25].map(hours => formatSpan(hours * 3600_000))).toEqual(['0m', '1d', '1d 1h'])
   expect(paceTitle('limit', limit(100, 1), FIVE_HOURS_MS, now)).toContain('Used up; it frees at the reset in 1h 00m.')
-  // At the very start, with nothing used, no rate to go by.
-  expect(paceTitle('limit', limit(0, 5), FIVE_HOURS_MS, now)).toContain('it lasts until the reset')
+  // At the very start no rate to go by: the tooltip says nothing of it.
+  expect(paceTitle('limit', limit(0, 5), FIVE_HOURS_MS, now)).not.toContain('it lasts')
   expect(paceTitle('limit', limit(0, 2), FIVE_HOURS_MS, now)).toContain('it lasts until the reset')
   expect(paceTitle('limit', null, FIVE_HOURS_MS, now)).toBe(undefined)
   expect(leftTitle('limit', null, now)).toBe(undefined)

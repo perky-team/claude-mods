@@ -1,4 +1,6 @@
-export type Limit = { percentUsed: number; resetsAt: string | null }
+// `percentUsed` is the figure shown, as the app's panel shows it; `estimate`,
+// where that figure was taken up a point, the middle of the point below it.
+export type Limit = { percentUsed: number; resetsAt: string | null; estimate?: number }
 
 export type Snapshot = {
   contextPercent: number | null

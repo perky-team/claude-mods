@@ -30,7 +30,6 @@ export type Words = {
   usedUp: (span: string) => string
   runsOut: (span: string, before: string) => string
   left: (span: string, at: string, limit: string) => string
-  leftColors: string
   paceMark: string
   forecast: (percent: string) => string
   noCache: string
@@ -71,7 +70,6 @@ export const ENGLISH = {
   usedUp: 'Used up; it frees at the reset in {span}.',
   runsOut: 'At this rate it runs out in {span}, {before} before the reset.',
   left: 'Resets in {span}, at {at}: the {limit} starts again from 0%.',
-  leftColors: 'The time turns from red to green as the reset comes near.',
   paceMark: 'The notches mark where an even spend would stand by now; the fill is colored by the pace.',
   forecast: 'The faint run past the fill: about {percent} by the reset at this rate.',
   noCache: 'Prompt cache: no turn has ended yet in this session.',
@@ -110,7 +108,6 @@ export const wordsOf = (table: Table): Words => {
     usedUp: span => say('usedUp', { span }),
     runsOut: (span, before) => say('runsOut', { span, before }),
     left: (span, at, limit) => say('left', { span, at, limit }),
-    leftColors: say('leftColors'),
     paceMark: say('paceMark'),
     forecast: percent => say('forecast', { percent }),
     noCache: say('noCache'),

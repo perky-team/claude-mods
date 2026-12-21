@@ -34,8 +34,6 @@ import {
   formatReset,
   isFaded,
   isTimer,
-  leftLevel,
-  leftShare,
   live,
   readShared,
   withShared,
@@ -402,7 +400,6 @@ export const register: Register = on => {
       return {
         title,
         left: runsOut === null ? leftOf(limit, now) : spanOf(runsOut),
-        leftShare: leftShare(limit, length, now),
         pace,
         ...(forecast !== null ? { forecast } : {}),
         ...(runsOut !== null ? { isRunOut: true } : {}),
@@ -412,7 +409,7 @@ export const register: Register = on => {
       }
     }
     const meters: Meter[] = [
-      { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null, width: CONTEXT_WIDTH },
+      { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', pace: null, width: CONTEXT_WIDTH },
       {
         percent: fiveHour?.percentUsed ?? null,
         ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours, said(words.fiveHour, fiveHour)),
@@ -437,9 +434,8 @@ export const register: Register = on => {
       const isOpen = await read($, explaining)
       const lines = [
         `ctx · ${meters[0]!.title}: ${words.howFull}`,
-        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title?.split('\n')[0]}`, ...[m.title?.split('\n').slice(1).join('\n'), m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).filter(t => !t.startsWith(words.leftColors)).map(t => `   ${t}`)]),
+        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title?.split('\n')[0]}`, ...[m.title?.split('\n').slice(1).join('\n'), m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).map(t => `   ${t}`)]),
         ...notes[0]!.title!.split('\n'),
-        words.leftColors,
         words.signs,
       ]
 
@@ -503,7 +499,7 @@ export const register: Register = on => {
     // fill, in the bar's color over the track.
     // A mark is a bright notch, the forecast faint shaded cells in the fill's
     // color.
-    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark, forecast, isRunOut = false }: Meter, cells = BAR_CELLS) => {
+    const meter = ({ percent, left, pace, stale: faded = false, fillShare, mark, forecast, isRunOut = false }: Meter, cells = BAR_CELLS) => {
       const color = fillColor(percent, pace)
       const marks = {
         ...(pace !== null ? { pace: pace.expected / 100 } : {}),
@@ -511,13 +507,13 @@ export const register: Register = on => {
         cells,
         tags: {
           ...(pace !== null ? { pace: formatPace(pace) } : {}),
-          ...(left ? { left: isRunOut ? `⚠ ${left}` : left } : {}),
+          ...(left ? { left } : {}),
         },
       }
       // A figure over the fill is inverse in the fill's color; over the track,
       // in its own.
       const own = (tag: 'pace' | 'left' | undefined) =>
-        tag === 'pace' && pace !== null ? paceColor(pace) : tag === 'left' ? (isRunOut ? 'error' : share === null ? 'subtle' : leftLevel(share)) : color
+        tag === 'pace' && pace !== null ? paceColor(pace) : tag === 'left' ? (isRunOut ? 'error' : undefined) : color
 
       return barRuns(percent, fillShare, mark, marks).map(part =>
         part.notch ? (
