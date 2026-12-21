@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { buttonLabel, commandOf, parseButtons, quickItems, withWords } from './quick'
 import { scriptOf } from './language'
@@ -15,7 +16,7 @@ type On = Parameters<typeof mock.clock>[0]
 
 // What sits beneath the mod: a session with a transcript, a model and a prompt.
 const engine = (on: On, rows: string[] = []) => {
-  const state = { asked: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}, {"label": "Релиз", "text": "сделай релиз"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, refused: false, broken: false, whileAsked: undefined as (() => Promise<void>) | undefined, toasts: [] as string[] }
+  const state = { asked: [] as string[], systems: [] as string[], named: [] as string[], reply: '{"language": "Russian", "buttons": [{"label": "Статус", "text": "статус кратко"}, {"label": "Дальше", "text": "что дальше?"}, {"label": "Спроси", "text": "задавай мне вопросы, если есть"}, {"label": "Проще", "text": "объясни проще"}, {"label": "Релиз", "text": "сделай релиз"}]}', submitted: [] as { text: string; asUser?: true }[], noted: [] as string[], denied: false, refused: false, broken: false, whileAsked: undefined as (() => Promise<void>) | undefined, toasts: [] as string[] }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }) as never)
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -36,10 +37,15 @@ const engine = (on: On, rows: string[] = []) => {
     const own = haiku(e)
 
     if (own !== null) {
+      if (e.system === NAME_SYSTEM) {
+        state.named.push(e.prompt as string)
+      }
+
       return { value: { isAnswered: true, text: own, usage: {} } } as never
     }
 
     state.asked.push(e.prompt as string)
+    state.systems.push(e.system as string)
 
     const act = state.whileAsked
 
@@ -83,18 +89,20 @@ const START = { cwd: '/', surface: 'terminal', isInteractive: true } as const
 const DONE = { answer: '', durationMs: 1, isAborted: false, reason: 'answer' } as const
 
 // The small model as the mods ask it about language: a language named by the
-// letters of the messages, and a translation that marks each text with its code.
+// alphabet of most messages, and a translation that marks each text with its code.
 const marked = (code: string, text: string): string => `[${code}] ${text}`
 
 const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
   const system = String(e.system ?? '')
   const prompt = String(e.prompt ?? '')
 
+  // By most of the messages, as the model is asked to; a tie by the latest.
   if (system === NAME_SYSTEM) {
-    const cyrillic = prompt.match(/\p{Script=Cyrillic}/gu)?.length ?? 0
-    const latin = prompt.match(/\p{Script=Latin}/gu)?.length ?? 0
+    const lines = prompt.split('\n')
+    const cyrillic = lines.filter(line => /\p{Script=Cyrillic}/u.test(line)).length
+    const isLatin = cyrillic * 2 < lines.length || (cyrillic * 2 === lines.length && !/\p{Script=Cyrillic}/u.test(lines.at(-1)!))
 
-    return JSON.stringify(cyrillic * 4 < latin ? { code: 'en', name: 'English' } : /[іїєґ]/i.test(prompt) ? { code: 'uk', name: 'Ukrainian' } : { code: 'ru', name: 'Russian' })
+    return JSON.stringify(isLatin ? { code: 'en', name: 'English' } : /[іїєґ]/i.test(prompt) ? { code: 'uk', name: 'Ukrainian' } : { code: 'ru', name: 'Russian' })
   }
 
   const into = /^You translate the texts a plugin for Claude Code shows into (\w+)\./.exec(system)?.[1]
@@ -110,6 +118,30 @@ const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
 
 // The words a language gets from that translation.
 const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
+
+// The labels of the menu's buttons, as a desktop shows them.
+const menu = async ($: Engine): Promise<string[]> => {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  // The menu stays open from an earlier look.
+  if ((await ui.find({ key: 'quick-0' })) === undefined && (await ui.find({ key: 'quick-1' })) === undefined) {
+    await ui.press({ key: 'menu' })
+  }
+
+  const labels: string[] = []
+
+  for (const key of ['compact', ...Array.from({ length: 8 }, (_, n) => `quick-${n}`)]) {
+    const label = (await ui.find({ key }))?.props.label
+
+    if (typeof label === 'string') {
+      labels.push(label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''))
+    }
+  }
+
+  await ui.unmount()
+
+  return labels
+}
 
 test('the option is a list of names and messages; a message may stand alone', async () => {
   expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
@@ -161,10 +193,14 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
 
   await $.session.start(START)
   await clock.advance(10)
+  // The menu goes into the language the mod's words are named in, with no
+  // messages of the person's to name it by again.
   expect(state.asked.length).toBe(1)
-  expect(state.asked[0]).toContain('«сделай аудит сперва»')
+  expect(state.systems[0]).toContain('into Russian.')
+  expect(state.asked[0]).not.toContain('сделай')
+  expect(state.named[0]).toContain('«сделай аудит сперва»')
   // What the menu itself sent says nothing of the person's language.
-  expect(state.asked[0]).not.toContain('«Brief status»')
+  expect(state.named[0]).not.toContain('«Brief status»')
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     state.submitted.length = 0
@@ -328,18 +364,48 @@ test('another language is asked for once; the last translation opens the next se
   await say('ok')
   expect(state.asked.length).toBe(1)
 
-  // A failed answer leaves the list, and the next message asks again.
-  state.reply = 'sorry'
-  await say('please run every test in the repository and tell me about all of them')
-  await say('please run every test in the repository and tell me about all of them')
-  await say('please run every test in the repository and tell me about all of them')
+  // In English the menu has its own words back, with no request.
+  for (const text of ['please run every test in the repository', 'and tell me about all of them, one by one', 'then go on with the work you had planned', 'and write the changelog for the release', 'and check the README once more as well']) {
+    await say(text)
+  }
+
+  expect(await labels()).toEqual(['📊 Status', "🧭 What's next"])
+  expect(state.asked.length).toBe(1)
+
+  // And Russian again from the store.
+  for (const text of ['теперь снова по-русски, пожалуйста', 'и проверь ещё раз все тесты', 'потом обнови журнал изменений', 'и посмотри README ещё раз', 'и выпусти новую версию']) {
+    await say(text)
+  }
+
   expect(await labels()).toEqual(['📊 Статус', '🧭 Дальше'])
-  const before = state.asked.length
-  state.reply = '{"language": "English", "buttons": [{"label": "Status", "text": "brief status"}, {"label": "Next", "text": "what\'s next?"}, {"label": "Ask", "text": "any questions?"}, {"label": "Simpler", "text": "simpler"}, {"label": "Release", "text": "make the release"}]}'
-  await say('please go on with the work')
-  expect(state.asked.length).toBe(before + 1)
-  expect(await labels()).toEqual(['📊 Status', '🧭 Next'])
+  expect(state.asked.length).toBe(1)
   await ui.unmount()
+})
+
+test('a failed translation leaves the menu, and the next message asks again; one done is not asked again', { options: { quickMessages: 'Go on = go on please; Check = check it' } }, async ($, on) => {
+  const clock = mock.clock(on)
+  // With no store to keep it in, this session's own translation stands.
+  on('store.get', () => {
+    throw new Error('no store')
+  })
+  on('store.set', () => {
+    throw new Error('no store')
+  })
+  const state = engine(on, ['почини сборку'])
+
+  state.reply = 'sorry'
+  await $.session.start(START)
+  await clock.advance(10)
+  expect(state.asked.length).toBe(1)
+  expect(await menu($)).toEqual(['Go on', 'Check'])
+  state.reply = '{"buttons": [{"label": "Дальше", "text": "продолжай"}, {"label": "Проверь", "text": "проверь это"}]}'
+  await $.prompt.submit({ text: 'и прогони тесты', origin: { kind: 'composer' }, wait: false } as never)
+  await clock.advance(10)
+  expect(state.asked.length).toBe(2)
+  expect(await menu($)).toEqual(['Дальше', 'Проверь'])
+  await $.prompt.submit({ text: 'и собери релиз', origin: { kind: 'composer' }, wait: false } as never)
+  await clock.advance(10)
+  expect(state.asked.length).toBe(2)
 })
 
 test('a slash command in the list runs as typed, with its arguments', { options: { quickMessages: 'Review = /review the diff; go on' } }, async ($, on) => {
@@ -385,7 +451,7 @@ test('an empty option leaves the row without the button', { options: { quickMess
   await ui.unmount()
 })
 
-test('a language changed while the model is asked is asked for at once', async ($, on) => {
+test('a language named while the model is asked is taken up once it answers', async ($, on) => {
   const clock = mock.clock(on)
   const stored = new Map<string, unknown>()
 
@@ -408,18 +474,20 @@ test('a language changed while the model is asked is asked for at once', async (
     await clock.advance(10)
   }
 
-  // One question at a time.
+  // One question at a time; the language named meanwhile is taken up once
+  // it ends: English, the menu's own words.
   expect(state.asked).toHaveLength(1)
   answer()
   await clock.advance(10)
-  expect(state.asked).toHaveLength(2)
-  expect(state.asked[1]).toContain('«please run every test»')
+  expect(state.asked).toHaveLength(1)
+  expect(await menu($)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
+  expect(stored.get('quick')).toMatchObject({ code: 'ru' })
   expect((stored.get('quick') as { buttons: { text: string }[] }).buttons.map(button => button.text)).toEqual(['статус кратко', 'что дальше?', 'задавай мне вопросы, если есть', 'объясни проще', 'сделай релиз'])
 })
 
-test('the messages of another session are no reason to ask; nor is a word of no language', async ($, on) => {
+test('the language of another session comes with its menu from the store; a word of no language asks nothing', async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { samples: ['почини тест'] })
+  mock.store(on, { samples: ['почини тест'], quick: { source: quickItems(undefined), code: 'ru', buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
   const state = engine(on)
 
   await $.session.start(START)
@@ -427,6 +495,7 @@ test('the messages of another session are no reason to ask; nor is a word of no 
   await $.prompt.submit({ text: 'ok', origin: { kind: 'composer' }, wait: false } as never)
   await clock.advance(10)
   expect(state.asked).toEqual([])
+  expect((await menu($))[1]).toBe('статус')
 })
 
 test('a quick message that fails says why', async ($, on) => {

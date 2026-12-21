@@ -36,7 +36,7 @@ import {
   stoppedBy,
 } from './logic'
 import type { Call, Durations, Facts, Settings } from './logic'
-import { readSamples } from './samples'
+import { readLanguage } from './speech'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
 const ended = atom({ plugin: 'task-watch', key: 'ended' } as const, [])
@@ -462,7 +462,7 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
     try {
       const reply = await $.model.complete({
         model: settings.model,
-        system: systemPrompt(settings.language, await readSamples($)),
+        system: systemPrompt(settings.language.toLowerCase() === 'auto' ? ((await readLanguage($))?.name ?? 'English') : settings.language),
         prompt: asked.map(describe).join('\n\n---\n\n'),
         maxTokens: replyTokens(asked.length),
         timeoutMs: WATCHER_TIMEOUT_MS,

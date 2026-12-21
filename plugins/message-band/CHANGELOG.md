@@ -2,6 +2,13 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.2.0 - 2026-12-21
+
+### Changed
+
+- The 💬 menu is put into the language the mod's tooltips are in, named once for both, instead of naming the language again in a request of its own. The menu and the tooltips no longer disagree, and a language already translated comes back from the store with no request: switching back to it costs nothing, and the menu's own English needs no request at all.
+- Until the language is named, the menu stays as the last session left it.
+
 ## 1.1.1 - 2026-12-21
 
 ### Fixed

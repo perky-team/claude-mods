@@ -5,9 +5,10 @@ import type { EngineInterface } from 'claude-code'
 
 import type { QuickItem } from '../types'
 import { noteOf, oneLine } from './logic'
-import { ownWords, scriptOf } from './language'
+import { ownWords } from './language'
 import { noteAsk } from './recent'
-import { loadSamples, readSamples, remember } from './samples'
+import { loadSamples, remember } from './samples'
+import { isEnglish, readLanguage } from './speech'
 import { learnWords, wordsFor } from './words'
 
 export const QUICK_DEFAULT =
@@ -58,19 +59,17 @@ export const commandOf = (text: string): { command: string; args: string } | nul
   return found ? { command: found[1]!, args: found[2]! } : null
 }
 
-// The model names the language before it writes in it: asked for the texts
-// alone, it often kept to the language they came in.
-export const TRANSLATE_SYSTEM = [
-  'You put buttons of a chat into the language a person writes in. Each has a "label", its name, and a "text", the message it sends.',
-  'Answer with one JSON object and nothing else: {"language": string, "buttons": [{"label": string, "text": string}]}.',
-  '"language": first, the English name of the language the person writes in, judged by their latest messages alone, never by the buttons, which may be in another. Words of another language inside them (names, terms, pasted logs) do not count.',
-  '"buttons": every button given, in the same order and number, each with both its "label" and its "text" written in that language.',
-  'A button in another language is translated whole: the label and the text, never one without the other. The label is translated word for word, with none of its words left out, and starts with a capital letter. The text is short and natural, as that person would type it to an assistant.',
-  'Only a button that is in that language already is given back exactly as it is.',
-].join('\n')
+// Into the language the mod's words are in: the language is named once, for
+// all of them (speech.ts), not again by each request.
+export const buttonsSystem = (name: string): string =>
+  [
+    `You put buttons of a chat into ${name}. Each has a "label", its name, and a "text", the message it sends.`,
+    'Answer with one JSON object and nothing else: {"buttons": [{"label": string, "text": string}]}: every button given, in the same order and number, each with both its "label" and its "text" written in that language.',
+    'A button in another language is translated whole: the label and the text, never one without the other. The label is translated word for word, with none of its words left out, and starts with a capital letter. The text is short and natural, as a person would type it to an assistant.',
+    'Only a button that is in that language already is given back exactly as it is.',
+  ].join('\n')
 
-export const translatePrompt = (samples: readonly string[], items: readonly QuickItem[]): string =>
-  `The person's latest messages:\n${samples.map(text => `- «${text}»`).join('\n')}\n\nButtons:\n${JSON.stringify(items.map(({ label, text }) => ({ label, text })))}`
+export const buttonsPrompt = (items: readonly QuickItem[]): string => JSON.stringify(items.map(({ label, text }) => ({ label, text })))
 
 // The items with the words of the model's answer, or of the store; null where
 // it has not one for each message. A command and its name stay as written, and
@@ -124,9 +123,6 @@ const STORE = 'quick'
 
 // A double click is one message.
 const AGAIN_MS = 1500
-// So many messages of the person's after the last look, the language is looked
-// at again: two languages may share an alphabet.
-const LOOK_EVERY = 10
 
 // The items as the menu shows them now.
 export async function readQuick($: EngineInterface): Promise<QuickItem[]> {
@@ -135,12 +131,10 @@ export async function readQuick($: EngineInterface): Promise<QuickItem[]> {
 
 // What this load of the mod holds; a session that starts again begins anew.
 let source: QuickItem[] = []
-// Whether the person's language is known by this conversation: the menu is not
-// translated anew for what another session kept.
-let isHeard = false
-let askedScript = ''
-let sinceAsked = 0
+// The language the menu shows its messages in, by code; empty for none known.
+let shownCode = ''
 let asking = false
+let isAskedAgain = false
 let sentAt = -Infinity
 // A message handed to the running turn and not yet answered.
 let waiting: string | null = null
@@ -165,55 +159,91 @@ async function submit($: EngineInterface, text: string): Promise<void> {
   }
 }
 
-async function translate($: EngineInterface): Promise<void> {
-  const samples = await readSamples($)
-  const script = scriptOf(samples.join(' '))
-  const messages = source.filter(item => commandOf(item.text) === null)
+type Stored = { source?: unknown; code?: unknown; buttons?: unknown } | null | undefined
 
-  if (messages.length === 0 || !isHeard || asking || (script === askedScript && sinceAsked < LOOK_EVERY)) {
+// The messages follow the language the mod's words are in: the translation the
+// store keeps for these texts in it, else one asked for now. A call while one
+// runs is taken up once it ends.
+async function translate($: EngineInterface): Promise<void> {
+  if (asking) {
+    isAskedAgain = true
+
     return
   }
 
   asking = true
 
   try {
+    const language = await readLanguage($)
+    const messages = source.filter(item => commandOf(item.text) === null)
+
+    // Until a language is named the menu stays as it opened.
+    if (language === null || messages.length === 0 || language.code === shownCode) {
+      return
+    }
+
+    const { code, name } = language
+
+    // The menu's own English needs no translation into English.
+    if (isEnglish(code) && JSON.stringify(source) === JSON.stringify(quickItems(undefined))) {
+      shownCode = code
+      await update($, shown, () => source)
+
+      return
+    }
+
+    const stored = (await $.store.get(STORE).catch(() => null)) as Stored
+    const kept = stored?.code === code && JSON.stringify(stored.source) === JSON.stringify(source) ? withWords(source, stored.buttons) : null
+
+    if (kept !== null) {
+      shownCode = code
+      await update($, shown, () => kept)
+
+      return
+    }
+
     const reply = await $.model.complete({
       model: 'haiku',
-      system: TRANSLATE_SYSTEM,
-      prompt: translatePrompt(samples, messages),
+      system: buttonsSystem(name),
+      prompt: buttonsPrompt(messages),
       maxTokens: 200 + JSON.stringify(messages).length * 2,
       timeoutMs: 30 * 1000,
     })
     const items = reply.isAnswered ? withWords(source, parseButtons(reply.text)) : null
 
+    // A failed answer leaves the texts as they are; the next message asks again.
     if (items !== null) {
-      askedScript = script
-      sinceAsked = 0
+      shownCode = code
       await update($, shown, () => items)
-      await $.store.set(STORE, { source, buttons: items.filter(item => commandOf(item.text) === null) })
+      await $.store.set(STORE, { source, code, buttons: items.filter(item => commandOf(item.text) === null) }).catch(() => undefined)
     }
   } catch {
-    // The texts stay as they are; the next message asks again.
+    // No model to ask: the texts stay as they are.
   } finally {
     asking = false
   }
 
-  // The person changed languages while the model was asked.
-  if (askedScript !== '' && askedScript === script && scriptOf((await readSamples($)).join(' ')) !== script) {
+  if (isAskedAgain) {
+    isAskedAgain = false
     await translate($)
   }
+}
+
+// The words of the mod, then the menu, follow the language of the messages.
+export async function learnQuick($: EngineInterface): Promise<void> {
+  await learnWords($)
+  await translate($)
 }
 
 // The last translation of these same texts stands until this session's
 // language is known; without one, the texts as the option has them.
 export async function startQuick($: EngineInterface, option: unknown): Promise<void> {
   source = quickItems(option)
-  askedScript = ''
-  sinceAsked = 0
+  shownCode = ''
   sentAt = -Infinity
   waiting = null
 
-  const stored = (await $.store.get(STORE).catch(() => null)) as { source?: unknown; buttons?: unknown } | null | undefined
+  const stored = (await $.store.get(STORE).catch(() => null)) as Stored
   const kept = JSON.stringify(stored?.source) === JSON.stringify(source) ? withWords(source, stored?.buttons) : null
 
   await update($, shown, () => kept ?? source)
@@ -222,9 +252,8 @@ export async function startQuick($: EngineInterface, option: unknown): Promise<v
   // the person's.
   const sent = new Set([...source, ...(kept ?? [])].map(item => item.text))
 
-  isHeard = await loadSamples($, text => !sent.has(text.trim()))
-  $.clock.after(0, () => translate($))
-  $.clock.after(0, () => learnWords($))
+  await loadSamples($, text => !sent.has(text.trim()))
+  $.clock.after(0, () => learnQuick($))
 }
 
 // The person sent a message of their own.
@@ -234,10 +263,7 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
   }
 
   await remember($, text)
-  isHeard = true
-  sinceAsked += 1
-  $.clock.after(0, () => translate($))
-  $.clock.after(0, () => learnWords($))
+  $.clock.after(0, () => learnQuick($))
 }
 
 // Sends one of the menu's messages, or runs its command.
