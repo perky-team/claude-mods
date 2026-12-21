@@ -240,7 +240,7 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   // The pace and the time inside it answer with their own.
   expect(source).toContain('<title>Pace: 20% ahead of an even spend')
   expect(source.indexOf('<title>Pace: 20%')).toBeGreaterThan(source.indexOf('<title>5-hour limit'))
-  // The forecast runs to the end of the bar, in red.
+  // The forecast runs to the end of the bar, red like the fill of a fast pace.
   expect(source).toMatch(/<rect [^>]*width="180"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
 
   // The terminal writes it red after a warning sign, not in the colors of the reset.
@@ -248,6 +248,32 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === '⚠ 01:20')
   await terminal.unmount()
   expect(time?.props.color).toBe('error')
+})
+
+test('an even spend nears 100% by the reset: its forecast is green like the fill, not an alarm', async ($, on) => {
+  const clock = mock.clock(on)
+  // Two hours of the five gone, 39% used (the engine's 38 reads one up): a
+  // pace of -1%, about 98% by the reset.
+  await clock.set(Date.parse(fiveHourReset) - 3 * 60 * 60 * 1000)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  await $.session.measure({
+    context: { window: 200000, tokens: 84000, percent: 42 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 38, resetsAt: fiveHourReset }],
+    changed: ['context', 'rateLimits'],
+  })
+
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  await desktop.unmount()
+  expect(source).toMatch(/<rect [^>]*fill="#22c55e"[^>]*fill-opacity="0.35"/)
+  expect(source.includes('fill="#ef4444" fill-opacity="0.35"')).toBe(false)
+
+  const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const ahead = (await terminal.findAll({ type: 'Text' })).filter(t => /^▒+$/.test(t.text))
+  await terminal.unmount()
+  expect(ahead.length).toBeGreaterThan(0)
+  expect(ahead.every(t => t.props.color === 'success')).toBe(true)
 })
 
 test('a limit fill is colored by its pace, the context by its figure', async () => {

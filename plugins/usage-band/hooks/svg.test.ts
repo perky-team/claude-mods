@@ -103,14 +103,17 @@ test('a limit bar marks the even pace, and runs its fill on faintly to the forec
   expect(bar({ pace: { expected: 100, delta: -70 } }).includes('<path')).toBe(false)
   expect(bar({ pace: null }).includes('<path')).toBe(false)
 
-  // The forecast under the fill, as wide as its share, in the color it would reach.
-  const ahead = (forecast: number) => bar({ forecast }).match(/<rect [^>]*fill-opacity="0.35"[^>]*>/g) ?? []
+  // The forecast under the fill, as wide as its share, in the fill's color:
+  // an even spend nears 100% by the reset, which is no alarm.
+  const ahead = (forecast: number, pace = { expected: 50, delta: -20 }) =>
+    bar({ forecast, pace }).match(/<rect [^>]*fill-opacity="0.35"[^>]*>/g) ?? []
   expect(ahead(60)).toHaveLength(1)
   expect(ahead(60)[0]).toContain('width="108"')
   expect(ahead(60)[0]).toContain('fill="#22c55e"')
-  expect(ahead(80)[0]).toContain('fill="#f59e0b"')
+  expect(ahead(98, { expected: 31, delta: -1 })[0]).toContain('fill="#22c55e"')
+  expect(ahead(110, { expected: 27, delta: 3 })[0]).toContain('fill="#f59e0b"')
   expect(ahead(160)[0]).toContain('width="180"')
-  expect(ahead(160)[0]).toContain('fill="#ef4444"')
+  expect(ahead(160, { expected: 18, delta: 12 })[0]).toContain('fill="#ef4444"')
   expect(ahead(160).length + ahead(60).length).toBe(2)
   expect(bar({}).includes('fill-opacity="0.35"')).toBe(false)
   // Drawn before the fill, which covers its start.

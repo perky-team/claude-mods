@@ -1,6 +1,6 @@
 // The usage band as one SVG document, for the surfaces that draw Svg.
 
-import { barColor, fillColor, formatPace, formatPercent, paceColor } from './format'
+import { fillColor, formatPace, formatPercent, paceColor } from './format'
 import type { Level, Pace } from './format'
 
 export type Meter = {
@@ -282,12 +282,12 @@ export const barsSvg = (
         `</g>`
     }
 
-    // The forecast under the fill: the fill covers its start, the rest runs on
-    // to where the use would stand at the reset.
+    // The forecast under the fill, in the fill's color: the fill covers its
+    // start, the rest runs on to where the use would stand at the reset.
     if (meter.forecast !== undefined && meter.forecast > 0) {
       const ahead = Math.max(BAR_HEIGHT, (bar * clamp(meter.forecast)) / 100)
 
-      marks += `<rect x="${x}" y="${BAR_Y}" width="${ahead}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${HEX_LEVEL[barColor(Math.min(100, meter.forecast))]}" fill-opacity="${FORECAST_OPACITY}"/>`
+      marks += `<rect x="${x}" y="${BAR_Y}" width="${ahead}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}" fill-opacity="${FORECAST_OPACITY}"/>`
     }
 
     marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
