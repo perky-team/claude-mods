@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.2 - 2026-12-21
+
+### Fixed
+
+- The percent inside a bar was hard to read: it changed color where the fill ended, so its digits split in two colors, and in the bar's own color over the track it faded on a dark app. It is now one light color in a dark outline (dark in a white one in a light app), a size larger, readable over the fill of any color, the track, its hatching and the auto-compact mark.
+
 ## 2.1.1 - 2026-12-21
 
 ### Fixed

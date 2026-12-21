@@ -153,8 +153,8 @@ const charWidth = (char: string): number =>
 export const textWidth = (text: string): number =>
   Math.round([...text].reduce((sum, char) => sum + charWidth(char), 0) * 10) / 10
 
-// The percent is drawn at 10 px, the other runs at 12.
-const labelWidth = (text: string): number => Math.round(textWidth(text) * (10 / 12) * 10) / 10
+// The percent is drawn at 11 px, the other runs at 12.
+const labelWidth = (text: string): number => Math.round(textWidth(text) * (11 / 12) * 10) / 10
 
 const run = (x: number, y: number, text: string, color: string, anchor: 'start' | 'middle' = 'start'): string =>
   `<text x="${x}" y="${y}" text-anchor="${anchor}" textLength="${textWidth(text)}" lengthAdjust="spacing" ${FONT} font-size="12" font-weight="600" fill="${color}">${text}</text>`
@@ -253,21 +253,14 @@ export const barsSvg = (
       marks += `<line x1="${at}" y1="${BAR_Y - 1}" x2="${at}" y2="${BAR_Y + BAR_HEIGHT + 1}" stroke="${MARK}" stroke-width="1.6"/>`
     }
 
-    // The percent in the middle of the bar, so the row keeps its width: in the
-    // bar's color over the track, and dark where the fill runs under it. The
-    // clip's id is made of what it clips, so two bands on one page agree.
+    // The percent in the middle of the bar, so the row keeps its width: one
+    // light color in a dark outline, which reads over the fill of any color,
+    // the track, its hatching and the mark alike (dark in a white one in a
+    // light app).
     if (meter.percent !== null) {
       const label = formatPercent(meter.percent)
-      const id = `ub-fill-${Math.round(x * 10)}-${Math.round(fill * 10)}`
-      const text = (paint: string, clip: string) =>
-        `<text x="${x + BAR / 2}" y="${BAR_Y + 10}" text-anchor="middle" textLength="${labelWidth(label)}" lengthAdjust="spacing" ${FONT} font-size="10" font-weight="700" fill="${paint}"${clip}>${label}</text>`
 
-      marks += text(color, '')
-
-      if (fill > 0) {
-        marks += `<clipPath id="${id}"><rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}"/></clipPath>`
-        marks += text(INK, ` clip-path="url(#${id})"`)
-      }
+      marks += `<text x="${x + BAR / 2}" y="${BAR_Y + 10.5}" text-anchor="middle" textLength="${labelWidth(label)}" lengthAdjust="spacing" ${FONT} font-size="11" font-weight="700" fill="${MARK}" stroke="${INK}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${label}</text>`
     }
 
     x += BAR
