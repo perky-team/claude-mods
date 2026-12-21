@@ -50,7 +50,7 @@ import {
   formatSpanHours,
   formatSpanDays,
 } from './format'
-import { BLUE, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
+import { BLUE, CONTEXT_WIDTH, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
 import { isTyped, loadSamples, remember } from './samples'
@@ -413,7 +413,7 @@ export const register: Register = on => {
       }
     }
     const meters: Meter[] = [
-      { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null },
+      { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null, width: CONTEXT_WIDTH },
       {
         percent: fiveHour?.percentUsed ?? null,
         ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours, said(words.fiveHour, fiveHour)),
@@ -434,7 +434,7 @@ export const register: Register = on => {
       const state = activitySvg(activity, words[activity])
       const sign = markSvg(words.about)
       const NAMES = ['ctx', '5h', '7d']
-      const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0], width: 96 }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
+      const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
       const isOpen = await read($, explaining)
       const lines = [
         `ctx · ${meters[0]!.title}: ${words.howFull}`,

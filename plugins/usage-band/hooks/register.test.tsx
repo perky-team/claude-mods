@@ -241,7 +241,7 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   expect(source).toContain('<title>Pace: 20% ahead of an even spend')
   expect(source.indexOf('<title>Pace: 20%')).toBeGreaterThan(source.indexOf('<title>5-hour limit'))
   // The forecast runs to the end of the bar, in red.
-  expect(source).toMatch(/<rect [^>]*width="200"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
+  expect(source).toMatch(/<rect [^>]*width="180"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
 
   // The terminal writes it red after a warning sign, not in the colors of the reset.
   const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -258,7 +258,7 @@ test('a limit fill is colored by its pace, the context by its figure', async () 
   expect(fillColor(30, null)).toBe('success')
 
   const fill = (pace: { expected: number; delta: number } | null) =>
-    barsSvg([{ percent: 30, left: '', leftShare: null, pace }]).source.match(/<rect [^>]*width="60"[^>]*>/)?.[0]
+    barsSvg([{ percent: 30, left: '', leftShare: null, pace }]).source.match(/<rect [^>]*width="54"[^>]*>/)?.[0]
   expect(fill({ expected: 18, delta: 12 })).toContain('fill="#ef4444"')
   expect(fill({ expected: 25, delta: 5 })).toContain('fill="#f59e0b"')
   expect(fill(null)).toContain('fill="#22c55e"')
@@ -377,20 +377,20 @@ test('the picture writes the percent, the pace and the time left inside each bar
   expect(picture.source.includes('fill="#22c55e"/>')).toBe(true)
   // A dot between one meter and the next, and nothing after a bar.
   expect(count('<circle')).toBe(2)
-  const bars = [...picture.source.matchAll(/<rect [^>]*?x="([\d.]+)" y="4" width="200"/g)].map(m => Number(m[1]))
+  const bars = [...picture.source.matchAll(/<rect [^>]*?x="([\d.]+)" y="4" width="180"/g)].map(m => Number(m[1]))
   const dots = [...picture.source.matchAll(/<circle [^>]*?cx="([\d.]+)"/g)].map(m => Number(m[1]))
   expect(bars.length).toBe(3)
-  expect(dots.map((dot, i) => Math.round((dot - (bars[i]! + 200)) * 10) / 10)).toEqual([11, 11])
+  expect(dots.map((dot, i) => Math.round((dot - (bars[i]! + 180)) * 10) / 10)).toEqual([11, 11])
   expect(dots.map((dot, i) => Math.round((bars[i + 1]! - dot) * 10) / 10)).toEqual([11, 11])
-  expect(Math.round(picture.width - (bars[2]! + 200))).toBe(1)
+  expect(Math.round(picture.width - (bars[2]! + 180))).toBe(1)
   // The percent at the start of its bar, the pace in the middle, the time at the end.
   expect(text('42%')).toContain('text-anchor="start"')
   expect(at('42%')).toBe(bars[0]! + 7)
   expect(text('▼ −9%')).toContain('text-anchor="middle"')
-  expect(at('▼ −9%')).toBe(bars[1]! + 100)
+  expect(at('▼ −9%')).toBe(bars[1]! + 90)
   expect(text('04:55')).toContain('text-anchor="end"')
-  expect(at('04:55')).toBe(bars[1]! + 193)
-  expect(at('▲ +37%')).toBe(bars[2]! + 100)
+  expect(at('04:55')).toBe(bars[1]! + 173)
+  expect(at('▲ +37%')).toBe(bars[2]! + 90)
   // The pace is light, as the percent: the fill has its color; the time keeps its own.
   expect(text('▼ −9%')).toContain('fill="#f4f4f5"')
   expect(text('04:55')).toContain('fill="#ef4444"')
@@ -511,7 +511,7 @@ test('agents still at work are counted at the end of the line', async ($, on) =>
     [{ text: '2', color: '#60a5fa', icon: 'agents' }],
   )
   expect(picture.source.includes('fill="#60a5fa">2<')).toBe(true)
-  expect(picture.source.includes('x="223.7" y="6" width="11.6" height="10" rx="3" fill="none" stroke="#60a5fa"')).toBe(true)
+  expect(picture.source.includes('x="203.7" y="6" width="11.6" height="10" rx="3" fill="none" stroke="#60a5fa"')).toBe(true)
   expect(picture.source.includes('◉')).toBe(false)
 })
 
@@ -1275,7 +1275,7 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
 
   // The mark at 40% of the bar, hatching past it, the figure of the point.
-  expect(picture).toMatch(/<path [^>]*d="M77.5 0H84.5L81 4ZM77.5 22H84.5L81 18Z" fill="#f4f4f5"/)
+  expect(picture).toMatch(/<path [^>]*d="M37.5 0H44.5L41 4ZM37.5 22H44.5L41 18Z" fill="#f4f4f5"/)
   expect(picture.includes('stroke-opacity="0.45"')).toBe(true)
   expect(picture.includes('>90%</text>')).toBe(true)
   expect(picture.includes('<title>Context 90% of the auto-compact point: 359K of 400K')).toBe(true)

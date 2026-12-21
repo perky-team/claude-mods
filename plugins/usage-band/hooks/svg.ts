@@ -27,8 +27,8 @@ export type Meter = {
   // bar spans the model's window, the mark is the auto-compact point.
   fillShare?: number
   mark?: number
-  // The bar's width where it is not the usual: a phone's context bar, which
-  // holds the percent alone, is short to leave room for the notes.
+  // The bar's width where it is not a limit's: the context's bar holds the
+  // percent alone, and is short.
   width?: number
   // Where the use stands at the reset at the rate so far, in percent: drawn
   // as a faint run of the fill past its end, in the color it would reach.
@@ -143,8 +143,10 @@ const twinned = (body: string): string =>
 
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}.s{stroke:var(--ls)}}</style>'
 
-// Wide enough for the percent, the pace and the time inside it.
-const WIDE = 200
+// A limit's bar: wide enough for the percent, the pace and the time inside it.
+const WIDE = 180
+// The context's bar holds the percent alone.
+export const CONTEXT_WIDTH = 100
 // A meter whose reading is too old to trust.
 const STALE_OPACITY = 0.4
 // Tall enough to hold the percent; the row is 22 high.
