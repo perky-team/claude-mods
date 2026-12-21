@@ -10,7 +10,8 @@ export type Meter = {
   left: string
   // The share of the window still ahead, 0 to 1: colors `left`. Null draws it grey.
   leftShare: number | null
-  // The use against an even plan, drawn as a badge after the bar; null for none.
+  // The use against an even plan, drawn as notches on the bar and a badge
+  // after it; null for none.
   pace: Pace | null
   // What a pointer resting on the bar is told, where the surface shows it.
   title?: string
@@ -26,6 +27,12 @@ export type Meter = {
   // bar spans the model's window, the mark is the auto-compact point.
   fillShare?: number
   mark?: number
+  // Where the use stands at the reset at the rate so far, in percent: drawn
+  // as a faint run of the fill past its end, in the color it would reach.
+  forecast?: number
+  // `left` is when the limit runs out at this rate, before the reset: drawn
+  // red after a warning sign.
+  isRunOut?: boolean
 }
 
 // A short plain note after the meters, such as "94%"; grey unless colored.
@@ -42,7 +49,7 @@ const RED: Rgb = [239, 68, 68]
 const GREY = '#8b93a1'
 // The percent where it stands over the fill.
 const INK = '#111827'
-// The auto-compact mark across the context bar.
+// The auto-compact mark across the context bar, and the pace mark across a limit's.
 const MARK = '#f4f4f5'
 export const BLUE = '#60a5fa'
 const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
@@ -169,6 +176,16 @@ const titled = (title: string | undefined, from: number, to: number, height: num
     : marks
 
 const AGENT_MARK = 13
+const WARN_MARK = 13
+const FORECAST_OPACITY = 0.35
+// The width of a pace notch.
+const PACE_NOTCH = 7
+
+// A warning sign, 13 wide: a rounded triangle with an exclamation mark.
+const warnMark = (x: number, color: string): string =>
+  `<path d="M${x + 6.5} 4.2L${x + 12.2} 15.6H${x + 0.8}Z" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/>` +
+  `<line x1="${x + 6.5}" y1="8.4" x2="${x + 6.5}" y2="11.6" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>` +
+  `<circle cx="${x + 6.5}" cy="13.7" r="0.8" fill="${color}"/>`
 
 // A terminal window, 13 wide: its frame, a prompt chevron, a cursor line.
 const commandMark = (x: number, color: string): string =>
@@ -245,12 +262,30 @@ export const barsSvg = (
         `</g>`
     }
 
+    // The forecast under the fill: the fill covers its start, the rest runs on
+    // to where the use would stand at the reset.
+    if (meter.forecast !== undefined && meter.forecast > 0) {
+      const ahead = Math.max(BAR_HEIGHT, (BAR * clamp(meter.forecast)) / 100)
+
+      marks += `<rect x="${x}" y="${BAR_Y}" width="${ahead}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${HEX_LEVEL[barColor(Math.min(100, meter.forecast))]}" fill-opacity="${FORECAST_OPACITY}"/>`
+    }
+
     marks += fill > 0 ? `<rect x="${x}" y="${BAR_Y}" width="${fill}" height="${BAR_HEIGHT}" rx="${BAR_HEIGHT / 2}" fill="${color}"/>` : ''
 
     if (meter.mark !== undefined && meter.mark > 0 && meter.mark < 1) {
       const at = Math.round((x + BAR * meter.mark) * 10) / 10
 
       marks += `<line x1="${at}" y1="${BAR_Y - 1}" x2="${at}" y2="${BAR_Y + BAR_HEIGHT + 1}" stroke="${MARK}" stroke-width="1.6"/>`
+    }
+
+    // The pace mark: where an even spend would stand by now, as two notches
+    // pointing at the bar from above and below. They stay off the bar, so the
+    // percent in its middle is never crossed, nor read as the auto-compact mark.
+    if (meter.pace !== null && meter.pace.expected > 0 && meter.pace.expected < 100) {
+      const at = Math.round((x + (BAR * meter.pace.expected) / 100) * 10) / 10
+      const half = PACE_NOTCH / 2
+
+      marks += `<path d="M${at - half} 0H${at + half}L${at} ${BAR_Y}ZM${at - half} ${height}H${at + half}L${at} ${BAR_Y + BAR_HEIGHT}Z" fill="${MARK}"/>`
     }
 
     // The percent in the middle of the bar, so the row keeps its width: one
@@ -289,7 +324,12 @@ export const barsSvg = (
       close(meter.pace !== null ? meter.paceTitle : meter.title)
       from = x
       x += INNER
-      marks += run(x, 15.5, meter.left, meter.leftShare === null ? GREY : leftColor(meter.leftShare))
+      if (meter.isRunOut) {
+        marks += warnMark(x, HEX_LEVEL.error)
+        x += WARN_MARK + 4
+      }
+
+      marks += run(x, 15.5, meter.left, meter.isRunOut ? HEX_LEVEL.error : meter.leftShare === null ? GREY : leftColor(meter.leftShare))
       x += textWidth(meter.left)
       close(meter.leftTitle)
     } else {

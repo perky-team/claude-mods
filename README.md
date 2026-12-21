@@ -37,7 +37,7 @@ Terminal:
 ![usage-band in a terminal](plugins/usage-band/docs/terminal.png)
 
 - how full the context is, and where auto-compact starts
-- the 5-hour and weekly limits: use, pace, time until the reset
+- the 5-hour and weekly limits: use, pace (a mark on the bar and a badge), a forecast to the reset, time until the reset or until the limit runs out
 - the cache's share of the last turn
 - whether the session is at work, and how many agents and commands run in the background
 

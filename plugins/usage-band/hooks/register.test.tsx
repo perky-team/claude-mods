@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, leftColor, lightTwin, textWidth } from './svg'
-import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, leftShare, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, forecastOf, runsOutIn, runsOutTitle, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, leftLevel, ageLine } from './format'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 
@@ -143,7 +143,7 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   // The clock stands 3 days 12 hours before the weekly reset, and 21 h 40 min
   // before the five-hour one.
   expect((await terminal.find({ type: 'Text', text: /▲/ }))?.text).toBe(
-    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% 3:12:00  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
+    '███42%░░░░  ·  ███31%░░░░ ▲ +31% 21:40  ·  ███88%███░ ▲ +38% ⚠ 0:11:28  ·  ⛁ —  ·  ◉ 0  ·  ▣ 0',
   )
   await terminal.unmount()
 
@@ -181,6 +181,62 @@ test('the pace badge and the time left each say what they mean', async () => {
   expect(picture.source.includes('<title>Bar</title>')).toBe(true)
   expect(picture.source.includes('<title>Badge</title>')).toBe(true)
   expect(picture.source.includes('<title>Time</title>')).toBe(true)
+})
+
+test('the forecast is where the use stands at the reset, at the rate so far', async () => {
+  // Too early in the window, or nothing used: no forecast.
+  expect(forecastOf(null)).toBe(null)
+  expect(forecastOf({ expected: 9.9, delta: 20 })).toBe(null)
+  expect(forecastOf({ expected: 40, delta: -40 })).toBe(null)
+  expect(forecastOf({ expected: 10, delta: 5 })).toBe(150)
+  expect(forecastOf({ expected: 50, delta: -20 })).toBe(60)
+
+  const reset = Date.parse(fiveHourReset)
+  // Two hours of the five gone.
+  const now = reset - 3 * 60 * 60 * 1000
+  const at = (percentUsed: number) => ({ percentUsed, resetsAt: fiveHourReset })
+
+  // 60% in two hours runs out in 1h 20m, before the reset in three.
+  expect(runsOutIn(at(60), FIVE_HOURS_MS, now)).toBe(80 * 60 * 1000)
+  expect(runsOutIn(at(40), FIVE_HOURS_MS, now)).toBe(null)
+  expect(runsOutIn(at(30), FIVE_HOURS_MS, now)).toBe(null)
+  expect(runsOutIn(at(100), FIVE_HOURS_MS, now)).toBe(null)
+  expect(runsOutIn(at(60), FIVE_HOURS_MS, reset - FIVE_HOURS_MS + 60 * 1000)).toBe(null)
+  expect(runsOutTitle(at(60), FIVE_HOURS_MS, now)).toBe('At this rate it runs out in 1h 20m, 1h 40m before the reset.')
+  expect(runsOutTitle(at(30), FIVE_HOURS_MS, now)).toBe(undefined)
+
+  expect(formatSpanHours(52 * 60 * 1000)).toBe('00:52')
+  expect(formatSpanHours(80 * 60 * 1000 + 1)).toBe('01:21')
+  expect(formatSpanDays((26 * 60 + 10) * 60 * 1000)).toBe('1:02:10')
+})
+
+test('a limit that runs out before the reset shows the run-out time, its tooltip says so', async ($, on) => {
+  const clock = mock.clock(on)
+  // Two hours of the five gone, 60% used (the engine's 59 reads one up).
+  await clock.set(Date.parse(fiveHourReset) - 3 * 60 * 60 * 1000)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+
+  await $.session.measure({
+    context: { window: 200000, tokens: 84000, percent: 42 },
+    rateLimits: [{ kind: 'five_hour', percentUsed: 59, resetsAt: fiveHourReset }],
+    changed: ['context', 'rateLimits'],
+  })
+
+  const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  await desktop.unmount()
+
+  expect(source).toContain('>01:20</text>')
+  expect(source.includes('>03:00</text>')).toBe(false)
+  expect(source).toContain('<title>At this rate it runs out in 1h 20m, 1h 40m before the reset.\nResets in 3h 00m, at ')
+  // The forecast runs to the end of the bar, in red.
+  expect(source).toMatch(/<rect [^>]*width="96"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
+
+  // The terminal writes it red after a warning sign, not in the colors of the reset.
+  const terminal = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const time = (await terminal.findAll({ type: 'Text' })).find(t => t.text === ' ⚠ 01:20')
+  await terminal.unmount()
+  expect(time?.props.color).toBe('error')
 })
 
 test('the time passed is the share of the window behind the clock', async () => {

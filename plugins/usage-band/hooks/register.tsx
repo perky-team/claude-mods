@@ -41,6 +41,11 @@ import {
   toSnapshot,
   contextFigures,
   windowPace,
+  forecastOf,
+  runsOutIn,
+  runsOutTitle,
+  formatSpanHours,
+  formatSpanDays,
 } from './format'
 import { BLUE, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
 import type { Meter, Note } from './svg'
@@ -374,27 +379,42 @@ export const register: Register = on => {
       `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · ${words.resets(formatReset(limit.resetsAt))}` : ''}${stale ? formatAge(figures.limitsAt, now, words) : ''}`
     const aged = (title: string | undefined) =>
       title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now, words)}`
+    // A limit's bar: the pace mark and the forecast on it; where the limit runs
+    // out before the reset at this rate, the time after it is the run-out.
+    const limitMeter = (
+      name: string,
+      limit: typeof fiveHour,
+      length: number,
+      leftOf: (limit: typeof fiveHour, now: number) => string,
+      spanOf: (ms: number) => string,
+    ) => {
+      const pace = windowPace(limit, length, now)
+      const forecast = forecastOf(pace)
+      const runsOut = runsOutIn(limit, length, now)
+      const reset = leftTitle(name, limit, now, words)
+
+      return {
+        left: runsOut === null ? leftOf(limit, now) : spanOf(runsOut),
+        leftShare: leftShare(limit, length, now),
+        pace,
+        ...(forecast !== null ? { forecast } : {}),
+        ...(runsOut !== null ? { isRunOut: true } : {}),
+        paceTitle: aged(paceTitle(name, limit, length, now, words)),
+        leftTitle: aged(runsOut === null ? reset : [runsOutTitle(limit, length, now, words), reset?.split('\n')[0]].filter(Boolean).join('\n')),
+        stale,
+      }
+    }
     const meters: Meter[] = [
       { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', leftShare: null, pace: null },
       {
         percent: fiveHour?.percentUsed ?? null,
-        left: formatLeftHours(fiveHour, now),
-        leftShare: leftShare(fiveHour, FIVE_HOURS_MS, now),
-        pace: windowPace(fiveHour, FIVE_HOURS_MS, now),
+        ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours),
         title: said(words.fiveHour, fiveHour),
-        paceTitle: aged(paceTitle(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, now, words)),
-        leftTitle: aged(leftTitle(words.inText.fiveHour, fiveHour, now, words)),
-        stale,
       },
       {
         percent: sevenDay?.percentUsed ?? null,
-        left: formatLeftDays(sevenDay, now),
-        leftShare: leftShare(sevenDay, WEEK_MS, now),
-        pace: windowPace(sevenDay, WEEK_MS, now),
+        ...limitMeter(words.inText.sevenDay, sevenDay, WEEK_MS, formatLeftDays, formatSpanDays),
         title: said(words.sevenDay, sevenDay),
-        paceTitle: aged(paceTitle(words.inText.sevenDay, sevenDay, WEEK_MS, now, words)),
-        leftTitle: aged(leftTitle(words.inText.sevenDay, sevenDay, now, words)),
-        stale,
       },
     ]
 
@@ -476,7 +496,7 @@ export const register: Register = on => {
     // glyphs, then its pace and the time left until the reset in its color.
     // The percent is written over the bar's middle cells: inverse over the
     // fill, in the bar's color over the track.
-    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark }: Meter) => {
+    const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark, isRunOut = false }: Meter) => {
       const color = barColor(percent)
 
       return [
@@ -499,8 +519,8 @@ export const register: Register = on => {
           </Text>
         ) : null,
         left ? (
-          <Text color={share === null ? 'subtle' : leftLevel(share)} dimColor={faded}>
-            {` ${left}`}
+          <Text color={isRunOut ? 'error' : share === null ? 'subtle' : leftLevel(share)} dimColor={faded}>
+            {isRunOut ? ` ⚠ ${left}` : ` ${left}`}
           </Text>
         ) : null,
       ]
