@@ -244,6 +244,63 @@ export const windowPace = (limit: Limit | null, length: number, now: number): Pa
   return { expected, delta: limit.percentUsed - expected }
 }
 
+// Too early in a window the rate so far says little: a forecast is drawn from
+// this share of the window on, in percent.
+export const FORECAST_FROM = 10
+
+// Where the use stands at the reset if it goes on at the rate so far, in
+// percent of the limit (above 100, it runs out first); null too early in the
+// window to tell, or with nothing used.
+export const forecastOf = (pace: Pace | null): number | null => {
+  if (pace === null || pace.expected < FORECAST_FROM) {
+    return null
+  }
+
+  const used = pace.expected + pace.delta
+
+  return used <= 0 ? null : (used / pace.expected) * 100
+}
+
+// The time until the limit runs out at the rate so far, in ms, where that
+// comes before the reset; null where it lasts, is used up already, or the
+// forecast has nothing to go on.
+export const runsOutIn = (limit: Limit | null, length: number, now: number): number | null => {
+  const pace = windowPace(limit, length, now)
+  const forecast = forecastOf(pace)
+
+  if (limit === null || pace === null || forecast === null || forecast <= 100 || limit.percentUsed >= 100) {
+    return null
+  }
+
+  const elapsed = (pace.expected / 100) * length
+
+  return ((100 - limit.percentUsed) / limit.percentUsed) * elapsed
+}
+
+// A span as the time left is written: "00:52" for the 5-hour window, "1:02:10" for the week.
+export const formatSpanHours = (ms: number): string => {
+  const minutes = Math.max(0, Math.ceil(ms / MINUTE_MS))
+
+  return `${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`
+}
+
+export const formatSpanDays = (ms: number): string => {
+  const minutes = Math.max(0, Math.ceil(ms / MINUTE_MS))
+  const hours = Math.floor(minutes / 60)
+
+  return `${Math.floor(hours / 24)}:${two(hours % 24)}:${two(minutes % 60)}`
+}
+
+// What the time means where it is the run-out, not the reset.
+export const runsOutTitle = (limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
+  const runsOut = runsOutIn(limit, length, now)
+  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
+
+  return runsOut === null || Number.isNaN(resetsAt)
+    ? undefined
+    : words.runsOut(formatSpan(runsOut, words), formatSpan(resetsAt - now - runsOut, words))
+}
+
 export const formatPace = (pace: Pace): string => {
   const points = Math.round(pace.delta)
 

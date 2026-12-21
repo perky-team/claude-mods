@@ -2,6 +2,14 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 - 2026-12-21
+
+### Added
+
+- A pace mark on each limit's bar: two small notches, above and below it, where an even spend over the window would stand by now. A fill short of the notches is use under the plan; past them, ahead of it.
+- A forecast on each limit's bar: past the fill, a faint run of it goes on to where the use will stand at the reset at the rate so far, in the color the bar would reach. It shows from a tenth of the window on, when the rate means something.
+- Where the limit runs out before the reset at this rate, the time after the bar is the time until it runs out, red after a warning sign (⚠ in a terminal), and its tooltip says so; the forecast then fills the rest of the bar in red.
+
 ## 2.1.3 - 2026-12-21
 
 ### Changed
