@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.3.2 - 2026-12-21
+
+### Fixed
+
+- The forecast past a limit's fill takes the fill's color, the color of the pace, in the picture and in a terminal. It took the color of the level it would reach, so an even spend, which nears 100% by the reset, showed it red as if something were wrong.
+
 ## 2.3.1 - 2026-12-21
 
 ### Changed

@@ -15,7 +15,6 @@ import {
   FIVE_HOURS_MS,
   WEEK_MS,
   activityOf,
-  barColor,
   BAR_CELLS,
   CONTEXT_CELLS,
   fillColor,
@@ -502,8 +501,8 @@ export const register: Register = on => {
     // glyphs, then its pace and the time left until the reset in its color.
     // The percent is written over the bar's middle cells: inverse over the
     // fill, in the bar's color over the track.
-    // A mark is a bright notch, the forecast faint shaded cells in the color
-    // the bar would reach.
+    // A mark is a bright notch, the forecast faint shaded cells in the fill's
+    // color.
     const meter = ({ percent, left, leftShare: share, pace, stale: faded = false, fillShare, mark, forecast, isRunOut = false }: Meter, cells = BAR_CELLS) => {
       const color = fillColor(percent, pace)
       const marks = {
@@ -526,7 +525,7 @@ export const register: Register = on => {
             {part.text}
           </Text>
         ) : part.ahead ? (
-          <Text color={barColor(Math.min(100, forecast ?? 0))} dimColor>
+          <Text color={color} dimColor>
             {part.text}
           </Text>
         ) : part.label ? (
