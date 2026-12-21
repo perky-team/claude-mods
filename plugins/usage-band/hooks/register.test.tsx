@@ -254,14 +254,14 @@ test('the picture writes the percent in each bar, then the pace and the time lef
   expect(picture.source.endsWith('</svg>')).toBe(true)
   expect(picture.source.includes('NaN')).toBe(false)
   expect(picture.source.includes('undefined')).toBe(false)
-  // Three level tracks, three fills and three clips, nothing else drawn as a bar.
-  expect(count('height="14"')).toBe(9)
-  // Each percent twice (over the track, and dark over the fill), two times
-  // left and two paces.
-  expect(count('<text')).toBe(10)
-  expect(count('<clipPath')).toBe(3)
-  expect(picture.source.includes('fill="#22c55e">42%<')).toBe(true)
-  expect(picture.source.includes('fill="#111827" clip-path="url(#ub-fill-')).toBe(true)
+  // Three level tracks and three fills, nothing else drawn as a bar.
+  expect(count('height="14"')).toBe(6)
+  // Each percent once, in one light color and a dark outline over whatever is
+  // under it; two times left and two paces.
+  expect(count('<text')).toBe(7)
+  expect(count('<clipPath')).toBe(0)
+  expect(/fill="#f4f4f5" stroke="#111827" stroke-width="3"[^>]*paint-order="stroke">42%</.test(picture.source)).toBe(true)
+  expect(picture.source.includes('fill="#22c55e"/>')).toBe(true)
   // The figure stands in the middle of its bar, which keeps its width.
   expect(/<text [^>]*? x="49" [^>]*>42%</.test(picture.source)).toBe(true)
   // A dot between one meter and the next.
@@ -528,11 +528,10 @@ test('every color has a darker twin for a light app, readable on both', async ()
     expect([color, contrast(twin, '#1f1f1e') >= 3]).toEqual([color, true])
   }
 
-  // The percent over a fill: dark on the bright fills, white on their twins.
-  for (const fill of ['#22c55e', '#f59e0b', '#ef4444']) {
-    expect([fill, contrast('#111827', fill) >= 4.5]).toEqual([fill, true])
-    expect([fill, contrast(lightTwin('#111827'), lightTwin(fill)) >= 4.5]).toEqual([fill, true])
-  }
+  // The percent: a light figure in a dark outline, and its twins (dark in a
+  // white one) for a light app, so it reads over any fill and the track alike.
+  expect(contrast('#f4f4f5', '#111827') >= 4.5).toBe(true)
+  expect(contrast(lightTwin('#f4f4f5'), lightTwin('#111827')) >= 4.5).toBe(true)
 
   const picture = barsSvg(
     [{ percent: 42, left: '04:55', leftShare: 1, pace: { expected: 40, delta: 2 } }],
@@ -930,7 +929,10 @@ test('a bar is colored by the figure it writes', async () => {
   expect(barColor(null)).toBe('success')
 
   expect(barRuns(69.5).map(run => run.text).join('').includes('70%')).toBe(true)
-  expect(barsSvg([{ percent: 89.5, left: '', leftShare: null, pace: null }]).source.includes('fill="#ef4444">90%<')).toBe(true)
+  const red = barsSvg([{ percent: 89.5, left: '', leftShare: null, pace: null }]).source
+
+  expect(red.includes('fill="#ef4444"/>')).toBe(true)
+  expect(red.includes('>90%<')).toBe(true)
 })
 
 test('the prompt cache figure: its thresholds, and the session line of its tooltip', async () => {
