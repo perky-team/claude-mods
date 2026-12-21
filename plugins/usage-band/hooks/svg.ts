@@ -1,6 +1,6 @@
 // The usage band as one SVG document, for the surfaces that draw Svg.
 
-import { fillColor, formatPace, formatPercent, paceColor } from './format'
+import { fillColor, formatPace, formatPercent } from './format'
 import type { Level, Pace } from './format'
 
 export type Meter = {
@@ -8,8 +8,6 @@ export type Meter = {
   percent: number | null
   // The time left until the reset, "04:55" or "6:12:41"; '' for none.
   left: string
-  // The share of the window still ahead, 0 to 1: colors `left`. Null draws it grey.
-  leftShare: number | null
   // The use against an even plan, drawn as notches on the bar and a badge
   // after it; null for none.
   pace: Pace | null
@@ -31,10 +29,10 @@ export type Meter = {
   // percent alone, and is short.
   width?: number
   // Where the use stands at the reset at the rate so far, in percent: drawn
-  // as a faint run of the fill past its end, in the color it would reach.
+  // as a faint run of the fill past its end, in the fill's color.
   forecast?: number
   // `left` is when the limit runs out at this rate, before the reset: drawn
-  // red after a warning sign.
+  // red.
   isRunOut?: boolean
 }
 
@@ -60,20 +58,6 @@ const FONT = 'font-family="ui-sans-serif, system-ui, sans-serif"'
 const hex = (rgb: Rgb): string => `#${rgb.map(c => Math.round(c).toString(16).padStart(2, '0')).join('')}`
 
 export const HEX_LEVEL: Record<Level, string> = { success: hex(GREEN), warning: hex(AMBER), error: hex(RED) }
-
-const mix = (from: Rgb, to: Rgb, t: number): Rgb => [
-  from[0] + (to[0] - from[0]) * t,
-  from[1] + (to[1] - from[1]) * t,
-  from[2] + (to[2] - from[2]) * t,
-]
-
-// A color in proportion to the time left: green at the reset, amber at half
-// the window, red with the whole window ahead.
-export const leftColor = (share: number): string => {
-  const s = Math.min(1, Math.max(0, share))
-
-  return hex(s <= 0.5 ? mix(GREEN, AMBER, s * 2) : mix(AMBER, RED, (s - 0.5) * 2))
-}
 
 const clamp = (n: number): number => Math.min(100, Math.max(0, n))
 
@@ -181,7 +165,6 @@ const titled = (title: string | undefined, from: number, to: number, height: num
     : marks
 
 const AGENT_MARK = 13
-const WARN_MARK = 13
 // Between a bar's end and the figure next to it inside.
 const INSIDE = 7
 
@@ -189,8 +172,6 @@ const INSIDE = 7
 const inside = (x: number, text: string, color: string, anchor: 'start' | 'middle' | 'end'): string =>
   `<text x="${x}" y="${BAR_Y + 10.5}" text-anchor="${anchor}" textLength="${labelWidth(text)}" lengthAdjust="spacing" ${FONT} font-size="11" font-weight="700" fill="${color}" stroke="${INK}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">${text}</text>`
 
-// A sign drawn wide in the outline's color, to lie under the sign itself.
-const outlined = (sign: string): string => sign.replace(/stroke-width="1.4"/g, 'stroke-width="3.4"').replace(/ r="0.8"/, ' r="1.8"')
 const FORECAST_OPACITY = 0.35
 // The width of a notch.
 const NOTCH = 7
@@ -199,12 +180,6 @@ const NOTCH = 7
 // bar, so the percent in its middle is never crossed.
 const notches = (at: number, height: number): string =>
   `<path d="M${at - NOTCH / 2} 0H${at + NOTCH / 2}L${at} ${BAR_Y}ZM${at - NOTCH / 2} ${height}H${at + NOTCH / 2}L${at} ${BAR_Y + BAR_HEIGHT}Z" fill="${MARK}"/>`
-
-// A warning sign, 13 wide: a rounded triangle with an exclamation mark.
-const warnMark = (x: number, color: string): string =>
-  `<path d="M${x + 6.5} 4.2L${x + 12.2} 15.6H${x + 0.8}Z" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/>` +
-  `<line x1="${x + 6.5}" y1="8.4" x2="${x + 6.5}" y2="11.6" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>` +
-  `<circle cx="${x + 6.5}" cy="13.7" r="0.8" fill="${color}"/>`
 
 // A terminal window, 13 wide: its frame, a prompt chevron, a cursor line.
 const commandMark = (x: number, color: string): string =>
@@ -328,11 +303,12 @@ export const barsSvg = (
 
     if (meter.left) {
       const right = end - INSIDE
-      const width = labelWidth(meter.left) + (meter.isRunOut ? WARN_MARK + 3 : 0)
-      const color = meter.isRunOut ? HEX_LEVEL.error : meter.leftShare === null ? GREY : leftColor(meter.leftShare)
-      const sign = meter.isRunOut ? outlined(warnMark(right - width, INK)) + warnMark(right - width, color) : ''
+      const width = labelWidth(meter.left)
+      // The time to the reset is plain, as the other figures: red is kept for
+      // a limit that runs out first.
+      const color = meter.isRunOut ? HEX_LEVEL.error : MARK
 
-      zones.push(titled(meter.leftTitle, right - width - 4, right + 4, height, fade(sign + inside(right, meter.left, color, 'end'))))
+      zones.push(titled(meter.leftTitle, right - width - 4, right + 4, height, fade(inside(right, meter.left, color, 'end'))))
     }
 
     x = end

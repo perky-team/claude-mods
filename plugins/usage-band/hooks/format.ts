@@ -18,10 +18,19 @@ export const panelPercent = (percentUsed: number): number =>
 const pick = (windows: readonly Window[], isIt: (kind: string) => boolean): Limit | null => {
   const found = windows.find(w => isIt(w.kind))
 
-  return found
-    ? { percentUsed: panelPercent(found.percentUsed), resetsAt: found.resetsAt ?? null }
-    : null
+  if (!found) {
+    return null
+  }
+
+  const shown = panelPercent(found.percentUsed)
+
+  // A figure taken up a point stands for anything in the point below it: the
+  // pace is reckoned from that point's middle, not from its top.
+  return { percentUsed: shown, resetsAt: found.resetsAt ?? null, ...(shown !== found.percentUsed ? { estimate: shown - 0.5 } : {}) }
 }
+
+// The best guess of a limit's use, for the pace and what follows from it.
+export const usedOf = (limit: Limit): number => limit.estimate ?? limit.percentUsed
 
 // A reading counts as one of the limits only when it brings the 5-hour or the
 // weekly window: other kinds (a spend limit) say nothing of these two.
@@ -261,13 +270,6 @@ export const live = (limit: Limit | null, now: number): Limit | null => {
   return !Number.isNaN(resetsAt) && resetsAt <= now ? null : limit
 }
 
-// The share of a window of `length` still ahead of the clock, 0 to 1.
-export const leftShare = (limit: Limit | null, length: number, now: number): number | null => {
-  const elapsed = windowElapsed(limit, length, now)
-
-  return elapsed === null ? null : 1 - elapsed / 100
-}
-
 const MINUTE_MS = 60 * 1000
 
 // Whole minutes left until the reset, rounded up; 0 once it has passed; null for no reset.
@@ -312,7 +314,7 @@ export const windowPace = (limit: Limit | null, length: number, now: number): Pa
     return null
   }
 
-  return { expected, delta: limit.percentUsed - expected }
+  return { expected, delta: usedOf(limit) - expected }
 }
 
 // Too early in a window the rate so far says little: a forecast is drawn from
@@ -334,18 +336,20 @@ export const forecastOf = (pace: Pace | null): number | null => {
 
 // The time until the limit runs out at the rate so far, in ms, where that
 // comes before the reset; null where it lasts, is used up already, or the
-// forecast has nothing to go on.
+// forecast has nothing to go on. Only a pace the badge shows ahead runs out:
+// one that reads "= 0%" lasts, as the badge and the fill say.
 export const runsOutIn = (limit: Limit | null, length: number, now: number): number | null => {
   const pace = windowPace(limit, length, now)
   const forecast = forecastOf(pace)
 
-  if (limit === null || pace === null || forecast === null || forecast <= 100 || limit.percentUsed >= 100) {
+  if (limit === null || pace === null || forecast === null || Math.round(pace.delta) <= 0 || usedOf(limit) >= 100) {
     return null
   }
 
+  const used = usedOf(limit)
   const elapsed = (pace.expected / 100) * length
 
-  return ((100 - limit.percentUsed) / limit.percentUsed) * elapsed
+  return ((100 - used) / used) * elapsed
 }
 
 // A span as the time left is written: "00:52" for the 5-hour window, "1:02:10" for the week.
@@ -367,9 +371,16 @@ export const runsOutTitle = (limit: Limit | null, length: number, now: number, w
   const runsOut = runsOutIn(limit, length, now)
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
 
-  return runsOut === null || Number.isNaN(resetsAt)
-    ? undefined
-    : words.runsOut(formatSpan(runsOut, words), formatSpan(resetsAt - now - runsOut, words))
+  if (runsOut === null || Number.isNaN(resetsAt)) {
+    return undefined
+  }
+
+  // Both spans in the whole minutes the bar and the reset show, so the two
+  // add up to the time to the reset.
+  const run = Math.ceil(runsOut / MINUTE_MS)
+  const all = Math.ceil((resetsAt - now) / MINUTE_MS)
+
+  return words.runsOut(formatSpan(run * MINUTE_MS, words), formatSpan((all - run) * MINUTE_MS, words))
 }
 
 export const formatPace = (pace: Pace): string => {
@@ -395,7 +406,7 @@ export const paceColor = (pace: Pace): Level => {
 
 // A span of time in words: "2h 10m", "3d 4h", "45m".
 export const formatSpan = (ms: number, { units }: Words = ENGLISH_WORDS): string => {
-  const minutes = Math.max(0, Math.round(ms / MINUTE_MS))
+  const minutes = Math.max(0, Math.ceil(ms / MINUTE_MS))
   const days = Math.floor(minutes / 1440)
   const hours = Math.floor((minutes % 1440) / 60)
   const mins = minutes % 60
@@ -408,7 +419,8 @@ export const formatSpan = (ms: number, { units }: Words = ENGLISH_WORDS): string
 }
 
 // What the pace badge means, for a pointer resting on it: the use against an
-// even spend over the window, and when the limit runs out at this rate.
+// even spend over the window, and whether it lasts. When it runs out first,
+// the time in the bar says so, and this leaves it to that.
 export const paceTitle = (name: string, limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
   const pace = windowPace(limit, length, now)
   const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
@@ -421,26 +433,15 @@ export const paceTitle = (name: string, limit: Limit | null, length: number, now
   const used = Math.round(limit.percentUsed)
   const head = points > 0 ? words.ahead(points) : points < 0 ? words.under(-points) : words.even
   const plan = words.plan(name, Math.round(pace.expected), used)
-  const elapsed = (pace.expected / 100) * length
-  const ahead = resetsAt - now
-  let rate = words.lasts
+  const rate =
+    usedOf(limit) >= 100
+      ? words.usedUp(formatSpan(resetsAt - now, words))
+      : runsOutIn(limit, length, now) === null && pace.expected >= FORECAST_FROM
+        ? words.lasts
+        : null
 
-  if (used >= 100) {
-    rate = words.usedUp(formatSpan(ahead, words))
-  } else if (used > 0 && elapsed > 0) {
-    const runsOut = ((100 - used) / used) * elapsed
-
-    if (runsOut < ahead) {
-      rate = words.runsOut(formatSpan(runsOut, words), formatSpan(ahead - runsOut, words))
-    }
-  }
-
-  return `${head}\n${plan}\n${rate}`
+  return [head, plan, ...(rate !== null ? [rate] : [])].join('\n')
 }
-
-// The terminal draws the time left in three theme colors rather than a
-// gradient: green in the last third of the window, red in the first.
-export const leftLevel = (share: number): Level => (share < 1 / 3 ? 'success' : share < 2 / 3 ? 'warning' : 'error')
 
 // What the time after the badge means, for a pointer resting on it.
 export const leftTitle = (name: string, limit: Limit | null, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
@@ -450,7 +451,7 @@ export const leftTitle = (name: string, limit: Limit | null, now: number, words:
     return undefined
   }
 
-  return `${words.left(formatSpan(resetsAt - now, words), formatReset(limit.resetsAt), name)}\n${words.leftColors}`
+  return `${words.left(formatSpan(resetsAt - now, words), formatReset(limit.resetsAt), name)}`
 }
 
 export const NO_CACHE: Cache = { read: 0, write: 0, plain: 0 }

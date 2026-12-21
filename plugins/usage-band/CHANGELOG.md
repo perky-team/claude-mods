@@ -2,6 +2,21 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.4.0 - 2026-12-21
+
+### Changed
+
+- No warning sign before a run-out time: the time alone, in red, says it.
+- The time to the reset is drawn plain, as the percent and the pace, in the picture and in a terminal. It went from red to green as the reset came near, so a fresh window read as red as a limit that runs out; red is now kept for that.
+
+### Fixed
+
+- The pace is reckoned from the middle of the point the engine reports (50 stands for 50 to 51, so 50.5), not from the panel's figure one up: spending evenly no longer reads as running out.
+- A limit runs out only when the badge shows the pace ahead: a badge reading "= 0%" with a red run-out time beside it is gone.
+- The pace tooltip no longer works out a run-out of its own: too early for a forecast it says nothing of the rate, and when the limit runs out it leaves that to the time's tooltip, so a phone says it once.
+- Minutes in tooltips are rounded up as in the bar ("02:29" and "2h 29m"), and the run-out and the time before the reset add up to the time to the reset.
+- The engine's 99% no longer reads as used up.
+
 ## 2.3.2 - 2026-12-21
 
 ### Fixed

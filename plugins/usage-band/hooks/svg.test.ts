@@ -14,8 +14,8 @@ const layout = (source: string): string[] =>
 test('each mark of the picture stands in its place', () => {
   const picture = barsSvg(
     [
-      { label: '5h', percent: 8, left: '04:55', leftShare: 0.9, pace: { expected: 10, delta: -2 }, title: 'a' },
-      { label: 'ctx', percent: 40, fillShare: 0.2, mark: 0.5, left: '', leftShare: null, pace: null, width: 100 },
+      { label: '5h', percent: 8, left: '04:55', pace: { expected: 10, delta: -2 }, title: 'a' },
+      { label: 'ctx', percent: 40, fillShare: 0.2, mark: 0.5, left: '', pace: null, width: 100 },
     ],
     [{ text: '95%', icon: 'cache' }, { text: '2', icon: 'agents' }, { text: '1', icon: 'commands' }],
   )
@@ -76,7 +76,7 @@ test('each mark of the picture stands in its place', () => {
 })
 
 test('a mark at either end of the bar is none; an empty bar has no fill', () => {
-  const bar = (mark: number, percent: number | null = 0) => layout(barsSvg([{ label: '', percent, mark, left: '', leftShare: null, pace: null }]).source)
+  const bar = (mark: number, percent: number | null = 0) => layout(barsSvg([{ label: '', percent, mark, left: '', pace: null }]).source)
 
   // The track, and the percent over it.
   expect(bar(0)).toHaveLength(2)
@@ -94,7 +94,7 @@ test('the width a run takes, by its signs', () => {
 
 test('a limit bar marks the even pace, and runs its fill on faintly to the forecast', () => {
   const bar = (meter: Partial<Parameters<typeof barsSvg>[0][number]>) =>
-    barsSvg([{ percent: 30, left: '', leftShare: null, pace: { expected: 50, delta: -20 }, ...meter }]).source
+    barsSvg([{ percent: 30, left: '', pace: { expected: 50, delta: -20 }, ...meter }]).source
 
   // The pace mark at half the bar: a notch above it and one below, off the bar.
   expect(layout(bar({}))).toContain('path d=M87.5 0H94.5L91 4ZM87.5 22H94.5L91 18Z')
@@ -121,18 +121,15 @@ test('a limit bar marks the even pace, and runs its fill on faintly to the forec
   expect(source.indexOf('fill-opacity="0.35"')).toBeLessThan(source.indexOf('width="54"'))
 })
 
-test('a run-out time is red after a warning sign, inside the bar; the reset time is not', () => {
-  const meter = { percent: 70, left: '00:52', leftShare: 0.9, pace: null }
+test('a run-out time is red, inside the bar, with no sign; the reset time is not red', () => {
+  const meter = { percent: 70, left: '00:52', pace: null }
   const runOut = barsSvg([{ ...meter, isRunOut: true }])
   const reset = barsSvg([meter])
   const time = (source: string) => /<text [^>]*>00:52<\/text>/.exec(source)?.[0] ?? ''
 
   expect(time(runOut.source)).toContain('fill="#ef4444"')
   expect(time(runOut.source)).toContain('text-anchor="end"')
-  // The sign in a dark outline, before the time.
-  expect(runOut.source.match(/<path /g)).toHaveLength(2)
-  expect(runOut.source.indexOf('<path ')).toBeLessThan(runOut.source.indexOf('>00:52<'))
-  expect(reset.source.includes('<path ')).toBe(false)
+  expect(runOut.source.includes('<path ')).toBe(false)
   expect(time(reset.source).includes('fill="#ef4444"')).toBe(false)
   // Inside the bar: the row keeps its width.
   expect(runOut.width).toBe(reset.width)
