@@ -584,11 +584,11 @@ test('a survey takes the row; a /clear takes the last message and leaves the but
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(button => button.key)
 
-  expect(await keys()).toEqual(['menu', 'ok', 'stash', 'toggle'])
+  expect(await keys()).toEqual(['ok', 'menu', 'stash', 'toggle'])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: {} } as never)
-  expect(await keys()).toEqual(['menu', 'ok', 'stash', 'toggle'])
+  expect(await keys()).toEqual(['ok', 'menu', 'stash', 'toggle'])
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
-  expect(await keys()).toEqual(['menu', 'ok', 'stash'])
+  expect(await keys()).toEqual(['ok', 'menu', 'stash'])
   await ui.unmount()
 })
 

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
-import { barsSvg, lightTwin, textWidth } from './svg'
+import { barsSvg, lightTwin, textWidth, tooltip } from './svg'
 import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, limitFacts, listed, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
@@ -48,6 +48,13 @@ const speaks = (on: Parameters<typeof mock.clock>[0]) =>
 
 // The words Russian gets from that translation.
 const russian = wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked('ru', text)])))
+
+// A picture with its tooltips read back, a line for each line of the list: the
+// drawn ones hold unbreakable spaces and a blank run in place of a line break.
+const readable = (source: unknown): string =>
+  String(source).replace(/<title>([^<]*)<\/title>/g, (whole, said: string) =>
+    said.includes('\u00A0') ? `<title>${said.replace(/\u00A0* /g, '\n').replace(/\u00A0+$/, '').replaceAll('\u00A0', ' ')}</title>` : whole,
+  )
 
 test('a reset is written as local hours:minutes day.month', async () => {
   expect(formatReset(fiveHourReset)).toBe('18:40 22.11')
@@ -251,7 +258,7 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   })
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  const source = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   await desktop.unmount()
 
   // The engine's 59 is anything from 59 to 60: reckoned from 59.5.
@@ -363,7 +370,7 @@ test('an even spend nears 100% by the reset: its forecast is green like the fill
   })
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  const source = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   await desktop.unmount()
   expect(source).toMatch(/<rect [^>]*fill="#22c55e"[^>]*fill-opacity="0.35"/)
   expect(source.includes('fill="#ef4444" fill-opacity="0.35"')).toBe(false)
@@ -793,7 +800,7 @@ test('limits not read for five minutes are drawn faded, with their age', async (
 
     // The picture of the bars, after the mark of the session's state.
     const pictures = await ui.findAll({ type: 'Svg' })
-    const source = String(pictures.find(picture => String(picture.props.source).includes('Context'))?.props.source)
+    const source = readable(pictures.find(picture => String(picture.props.source).includes('Context'))?.props.source)
     await ui.unmount()
 
     return { limit: source.includes('<g opacity="0.4">'), age: /Read \d+ min ago/.exec(source)?.[0] ?? '' }
@@ -1006,7 +1013,7 @@ test('the prompt cache share of the last turn, with the session in its tooltip',
   await terminal.unmount()
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  const picture = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   expect(picture.includes('<ellipse')).toBe(true)
   expect(picture.includes('fill="#ef4444">0%<')).toBe(true)
   expect(picture.includes('This session: 48% (188K of 392K input tokens).')).toBe(true)
@@ -1036,7 +1043,7 @@ test('a stale limit says its age once, in a line of its own', async ($, on) => {
   await clock.advance(6 * minute)
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  const source = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   await desktop.unmount()
 
   expect(source).toContain(`• Resets in 2h 54m, at ${formatReset(fiveHourReset)}\n• Read 6 min ago</title>`)
@@ -1060,7 +1067,7 @@ test('limits a starting session holds are faded until a reading of its own', asy
     const dim = (await terminal.findAll({ type: 'Text' })).find(text => text.text === '32%')?.props.dimColor === true
     await terminal.unmount()
     const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-    const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+    const source = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
     await desktop.unmount()
 
     return {
@@ -1379,7 +1386,7 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   await terminal.unmount()
 
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  const picture = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
+  const picture = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
 
   // The mark at 40% of the bar, hatching past it, the figure of the point.
   expect(picture).toMatch(/<path [^>]*d="M37.5 0H44.5L41 4ZM37.5 22H44.5L41 18Z" fill="#f4f4f5"/)
@@ -1494,7 +1501,7 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
       await ui.press({ key: 'explain' })
     }
 
-    const said = (surface === 'mobile' ? (await ui.findAll({ type: 'Text' })).map(text => text.text) : (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source))).join('\n')
+    const said = (surface === 'mobile' ? (await ui.findAll({ type: 'Text' })).map(text => text.text) : (await ui.findAll({ type: 'Svg' })).map(svg => readable(svg.props.source))).join('\n')
 
     await ui.unmount()
 

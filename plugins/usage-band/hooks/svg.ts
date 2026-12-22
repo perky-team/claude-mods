@@ -154,11 +154,39 @@ const run = (x: number, y: number, text: string, color: string, anchor: 'start' 
 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
+// The desktop app turns a line break in a picture's text into a space, so a
+// list would run together in its tooltip. The tooltip wraps at 800 px and only
+// at a plain space: with none inside a line, and each line padded past half of
+// that, no two fit side by side and each fact gets a line of its own. Widths
+// are of the tooltip's font as measured on Linux, with room to spare.
+const NBSP = '\u00A0'
+const LINE = 600
+const LINE_MOST = 740
+const SIGN = 8.3
+const WIDE_SIGN = 15
+const BLANK = 3.8
+
+export const tooltip = (text: string): string => {
+  if (!text.includes('\n')) {
+    return text
+  }
+
+  return text
+    .split('\n')
+    .map(line => {
+      const width = [...line].reduce((all, sign) => all + (sign === ' ' ? BLANK : sign >= '\u2E80' ? WIDE_SIGN : SIGN), 0)
+
+      // A line too long for the tooltip wraps at its own spaces.
+      return width > LINE_MOST ? line : line.replaceAll(' ', NBSP) + NBSP.repeat(Math.max(0, Math.ceil((LINE - width) / BLANK)))
+    })
+    .join(' ')
+}
+
 // A part of the picture with a tooltip: the unseen rect makes the gaps between
 // its marks answer the pointer too.
 const titled = (title: string | undefined, from: number, to: number, height: number, marks: string): string =>
   title
-    ? `<g><title>${escape(title)}</title><rect x="${from}" y="0" width="${to - from}" height="${height}" fill="#000" fill-opacity="0"/>${marks}</g>`
+    ? `<g><title>${escape(tooltip(title))}</title><rect x="${from}" y="0" width="${to - from}" height="${height}" fill="#000" fill-opacity="0"/>${marks}</g>`
     : marks
 
 const AGENT_MARK = 13

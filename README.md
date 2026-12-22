@@ -16,8 +16,8 @@ Terminal:
 
 ![message-band in a terminal](plugins/message-band/docs/terminal.png)
 
-- 💬 a menu of quick messages in your language; you can set your own list
 - 👌 a short "OK" to Claude: press twice to send it
+- 💬 a menu of quick messages in your language; you can set your own list
 - 📁 drafts: set a thought aside without sending it to Claude, and put it back in the prompt box with one press
   - to save one: the 📁 button, or `\` at the end of a message (in a terminal, `\` and a space)
   - pictures are kept along with the text
