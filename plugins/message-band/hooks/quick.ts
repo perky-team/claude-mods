@@ -8,7 +8,7 @@ import { noteOf, oneLine } from './logic'
 import { ownWords } from './language'
 import { noteAsk } from './recent'
 import { loadSamples, remember } from './samples'
-import { isEnglish, readLanguage } from './speech'
+import { isEnglish, readCode, readLanguage } from './speech'
 import { learnWords, wordsFor } from './words'
 
 export const QUICK_DEFAULT =
@@ -121,6 +121,16 @@ const shown = atom({ plugin: 'message-band', key: 'quick' } as const, quickItems
 const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
 const STORE = 'quick'
 
+// The short yes, in the letters of the language: no model is asked for it.
+const OK = 'OK'
+const OK_CYRILLIC = 'Ок'
+export const okOf = (code: string): string => (/^(ru|uk|be|bg|sr|mk|kk|ky|mn|tg)\b/i.test(code) ? OK_CYRILLIC : OK)
+
+// Whether the button was pressed once and waits for the second press.
+const okArmed = atom({ plugin: 'message-band', key: 'okArmed' } as const, false)
+// How long it waits.
+export const OK_WAIT_MS = 3000
+
 // A double click is one message.
 const AGAIN_MS = 1500
 
@@ -136,6 +146,9 @@ let shownCode = ''
 let asking = false
 let isAskedAgain = false
 let sentAt = -Infinity
+// When the button of the short yes was pressed first; kept here, as two quick
+// presses may both come before the row is drawn again.
+let okAt = -Infinity
 // A message handed to the running turn and not yet answered.
 let waiting: string | null = null
 // Whether a request has carried it.
@@ -241,7 +254,9 @@ export async function startQuick($: EngineInterface, option: unknown): Promise<v
   source = quickItems(option)
   shownCode = ''
   sentAt = -Infinity
+  okAt = -Infinity
   waiting = null
+  await update($, okArmed, () => false)
 
   const stored = (await $.store.get(STORE).catch(() => null)) as Stored
   const kept = JSON.stringify(stored?.source) === JSON.stringify(source) ? withWords(source, stored?.buttons) : null
@@ -266,12 +281,48 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
   $.clock.after(0, () => learnQuick($))
 }
 
+// The word the button asks to confirm; null while it is at rest.
+export async function readOk($: EngineInterface): Promise<string | null> {
+  return (await read($, okArmed)) ? okOf(await readCode($)) : null
+}
+
+// The first press arms the button, the second within three seconds sends the
+// short yes: it may start work, so a stray press sends nothing.
+export async function pressOk($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+
+  if (now - okAt < OK_WAIT_MS) {
+    okAt = -Infinity
+    await update($, okArmed, () => false)
+    await send($, okOf(await readCode($)))
+
+    return
+  }
+
+  okAt = now
+  await update($, okArmed, () => true)
+  $.clock.after(OK_WAIT_MS, async () => {
+    // A later press has its own wait.
+    if (okAt === now) {
+      okAt = -Infinity
+      await update($, okArmed, () => false)
+    }
+  })
+}
+
 // Sends one of the menu's messages, or runs its command.
 export async function sendQuick($: EngineInterface, index: number): Promise<void> {
-  const now = await $.clock.now()
   const text = (await read($, shown))[index]?.text
 
-  if (text === undefined || now - sentAt < AGAIN_MS) {
+  if (text !== undefined) {
+    await send($, text)
+  }
+}
+
+async function send($: EngineInterface, text: string): Promise<void> {
+  const now = await $.clock.now()
+
+  if (now - sentAt < AGAIN_MS) {
     return
   }
 

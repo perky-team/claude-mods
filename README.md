@@ -17,6 +17,7 @@ Terminal:
 ![message-band in a terminal](plugins/message-band/docs/terminal.png)
 
 - 💬 a menu of quick messages in your language; you can set your own list
+- 👌 a short "OK" to Claude: press twice to send it
 - 📁 drafts: set a thought aside without sending it to Claude, and put it back in the prompt box with one press
   - to save one: the 📁 button, or `\` at the end of a message (in a terminal, `\` and a space)
   - pictures are kept along with the text
@@ -37,7 +38,7 @@ Terminal:
 ![usage-band in a terminal](plugins/usage-band/docs/terminal.png)
 
 - how full the context is, and where auto-compact starts
-- the 5-hour and weekly limits: use, pace (notches on the bar, its color and a figure inside it), a forecast to the reset, time until the reset or until the limit runs out
+- the 5-hour and weekly limits: use, pace (notches on the bar, its color and a figure inside it), a forecast to the reset, time until the reset or until the limit runs out; the tooltip lists the figures, with the rate that would last until the reset
 - the cache's share of the last turn
 - whether the session is at work, and how many agents and commands run in the background
 

@@ -214,7 +214,7 @@ test('the row: the mark of the mod, then the menu, the drafts and the last messa
     const ui = await $.ui.mount({ ...BAND, surface })
 
     expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'desktop' ? 1 : 0)
-    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['menu', 'stash'])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.key)).toEqual(['menu', 'ok', 'stash'])
     await ui.unmount()
   }
 })

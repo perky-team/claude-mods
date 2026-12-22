@@ -33,6 +33,6 @@ export type Panel = '' | 'message' | 'drafts' | 'menu'
 
 declare module 'claude-code' {
   interface PluginState {
-    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; quick: QuickItem[]; samples: string[]; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
+    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; okArmed: boolean; quick: QuickItem[]; samples: string[]; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
   }
 }

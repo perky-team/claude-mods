@@ -3,9 +3,9 @@ import type { Register } from 'claude-code'
 
 import { isQueued, pressCompact, restCompact } from './compact'
 import { askText, dayOf, oneLine, whenOf } from './logic'
-import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, trayGlyph } from './icons'
+import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, okGlyph, trayGlyph } from './icons'
 import { closeAny, closePanel, readPanel, togglePanel } from './panel'
-import { buttonLabel, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
+import { buttonLabel, flushQuick, heardQuick, pressOk, quickAnswered, quickCarried, readOk, readQuick, sendQuick, startQuick } from './quick'
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, draftOf, loadDrafts, pressStash, readDrafts, readNotice, restore, stashSent, wipe } from './stash'
 import { isTyped } from './samples'
@@ -182,6 +182,7 @@ export const register: Register = (on, options) => {
     const isPicking = opened === 'drafts'
     const isMenu = items.length > 0 && opened === 'menu'
     const isWaiting = await isQueued($)
+    const ok = await readOk($)
 
     return (
       <Box flexDirection="column">
@@ -196,6 +197,7 @@ export const register: Register = (on, options) => {
               {items.length === 0 ? null : (
                 <Button key="menu" label={menuGlyph(isWaiting)} {...bare(isMenu || isWaiting)} onPress={() => togglePanel($, 'menu')} />
               )}
+              {items.length === 0 ? null : <Button key="ok" label={okGlyph(ok)} {...bare(ok !== null)} onPress={() => pressOk($)} />}
               <Button key="stash" label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
               {last === undefined ? null : <Button key="toggle" label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
             </Box>

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { buttonLabel, commandOf, parseButtons, quickItems, withWords } from './quick'
+import { OK_WAIT_MS, buttonLabel, commandOf, okOf, parseButtons, quickItems, withWords } from './quick'
 import { scriptOf } from './language'
 import { NAME_SYSTEM } from './speech'
 import { ENGLISH, wordsOf } from './words'
@@ -229,6 +229,50 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
   }
 })
 
+test('the short yes goes with the second press; one alone sends nothing and passes', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  // An earlier "OK" of the button's own is too short to tell the language by.
+  const state = engine(on, ['сделай аудит сперва', 'OK', 'Ок'])
+
+  await $.session.start(START)
+  await clock.advance(10)
+  expect(state.named[0]).toContain('сделай')
+  expect(state.named[0]).not.toContain('«OK»')
+  expect(state.named[0]).not.toContain('«Ок»')
+  expect(['ru', 'uk', 'en', 'de', 'es'].map(okOf)).toEqual(['Ок', 'Ок', 'OK', 'OK', 'OK'])
+
+  for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
+    state.submitted.length = 0
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const button = async () => {
+      const props = (await ui.find({ key: 'ok' }))?.props
+
+      return [props?.label, props?.plain === true]
+    }
+
+    expect(await button()).toEqual(['👌', true])
+    // Pressed once it asks, on a ground of its own, and passes by itself.
+    await ui.press({ key: 'ok' })
+    expect(await button()).toEqual(['👌 Ок?', false])
+    await clock.advance(OK_WAIT_MS)
+    expect(await button()).toEqual(['👌', true])
+    // So a press after that is a first one again.
+    await ui.press({ key: 'ok' })
+    expect(state.submitted).toEqual([])
+    await clock.advance(OK_WAIT_MS - 100)
+    await ui.press({ key: 'ok' })
+    expect(state.submitted).toEqual([{ text: 'Ок', asUser: true }])
+    expect(await button()).toEqual(['👌', true])
+    // The wait of an earlier press does not end that of a later one.
+    await ui.press({ key: 'ok' })
+    await clock.advance(200)
+    expect(await button()).toEqual(['👌 Ок?', false])
+    await clock.advance(OK_WAIT_MS)
+    await ui.unmount()
+  }
+})
+
 test('while Claude works the message joins the running turn; unread at its end, it is sent', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
@@ -445,6 +489,7 @@ test('an empty option leaves the row without the button', { options: { quickMess
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await ui.find({ key: 'menu' })).toBeUndefined()
+  expect(await ui.find({ key: 'ok' })).toBeUndefined()
   expect(state.asked).toEqual([])
   // Nothing sent and nothing set aside: no row at all.
   expect(await ui.find({ key: 'stash' })).toBeUndefined()

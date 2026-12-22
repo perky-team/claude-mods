@@ -22,16 +22,12 @@ import {
   countActive,
   endedTasks,
   ageLine,
-  formatAge,
   formatAgents,
   formatCommands,
   formatLeftDays,
   formatLeftHours,
   formatPace,
-  leftTitle,
-  paceTitle,
   formatPercent,
-  formatReset,
   isFaded,
   isTimer,
   live,
@@ -43,7 +39,8 @@ import {
   windowPace,
   forecastOf,
   runsOutIn,
-  runsOutTitle,
+  limitFacts,
+  listed,
   formatSpanHours,
   formatSpanDays,
 } from './format'
@@ -375,10 +372,6 @@ export const register: Register = on => {
     // Limits not read for five minutes, or of an unknown age, are drawn
     // faded, their age in the title.
     const stale = isFaded(figures, now)
-    const said = (name: string, limit: typeof fiveHour) =>
-      `${name} ${formatPercent(limit?.percentUsed ?? null)}${limit?.resetsAt ? ` · ${words.resets(formatReset(limit.resetsAt))}` : ''}${stale ? formatAge(figures.limitsAt, now, words) : ''}`
-    const aged = (title: string | undefined) =>
-      title === undefined || !stale ? title : `${title}\n${ageLine(figures.limitsAt, now, words)}`
     // A limit's bar: the pace mark and the forecast on it; where the limit runs
     // out before the reset at this rate, the time after it is the run-out.
     const limitMeter = (
@@ -387,24 +380,18 @@ export const register: Register = on => {
       length: number,
       leftOf: (limit: typeof fiveHour, now: number) => string,
       spanOf: (ms: number) => string,
-      said: string,
     ) => {
       const pace = windowPace(limit, length, now)
       const forecast = forecastOf(pace)
       const runsOut = runsOutIn(limit, length, now)
-      const reset = leftTitle(name, limit, now, words)
-
-      // The bar's tooltip says what its marks are, once there is a pace.
-      const title = [said, ...(pace !== null ? [words.paceMark] : []), ...(forecast !== null ? [words.forecast(formatPercent(forecast))] : [])].join('\n')
+      const facts = limitFacts(limit, length, now, words)
 
       return {
-        title,
+        title: listed(name, [...facts, ...(stale && facts.length > 0 ? [ageLine(figures.limitsAt, now, words)] : [])]),
         left: runsOut === null ? leftOf(limit, now) : spanOf(runsOut),
         pace,
         ...(forecast !== null ? { forecast } : {}),
         ...(runsOut !== null ? { isRunOut: true } : {}),
-        paceTitle: aged(paceTitle(name, limit, length, now, words)),
-        leftTitle: aged(runsOut === null ? reset : [runsOutTitle(limit, length, now, words), reset?.split('\n')[0]].filter(Boolean).join('\n')),
         stale,
       }
     }
@@ -412,11 +399,11 @@ export const register: Register = on => {
       { ...contextFigures(figures.contextPercent, figures.compaction, words), left: '', pace: null, width: CONTEXT_WIDTH },
       {
         percent: fiveHour?.percentUsed ?? null,
-        ...limitMeter(words.inText.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours, said(words.fiveHour, fiveHour)),
+        ...limitMeter(words.fiveHour, fiveHour, FIVE_HOURS_MS, formatLeftHours, formatSpanHours),
       },
       {
         percent: sevenDay?.percentUsed ?? null,
-        ...limitMeter(words.inText.sevenDay, sevenDay, WEEK_MS, formatLeftDays, formatSpanDays, said(words.sevenDay, sevenDay)),
+        ...limitMeter(words.sevenDay, sevenDay, WEEK_MS, formatLeftDays, formatSpanDays),
       },
     ]
 
@@ -433,8 +420,12 @@ export const register: Register = on => {
       const rows = [barsSvg([{ ...meters[0]!, label: NAMES[0] }], notes), ...meters.slice(1).map((m, i) => barsSvg([{ ...m, label: NAMES[i + 1] }]))]
       const isOpen = await read($, explaining)
       const lines = [
-        `ctx · ${meters[0]!.title}: ${words.howFull}`,
-        ...meters.slice(1).flatMap((m, i) => [`${NAMES[i + 1]} · ${m.title?.split('\n')[0]}`, ...[m.title?.split('\n').slice(1).join('\n'), m.paceTitle, m.leftTitle].filter(Boolean).flatMap(t => t!.split('\n')).map(t => `   ${t}`)]),
+        ...meters.flatMap((m, i) => {
+          const [name, ...facts] = m.title!.split('\n')
+
+          return [`${NAMES[i]} · ${name}${i === 0 ? `: ${words.howFull}` : ''}`, ...facts.map(fact => `   ${fact}`)]
+        }),
+        words.marks,
         ...notes[0]!.title!.split('\n'),
         words.signs,
       ]
@@ -483,7 +474,7 @@ export const register: Register = on => {
             <Svg source={state.source} alt={words[activity]} isInteractive width={state.width} height={state.height} />
             <Svg
               source={picture.source}
-              alt={[...meters.flatMap(m => [m.title, m.paceTitle, m.leftTitle]), ...notes.map(n => n.title)].filter(Boolean).join(', ')}
+              alt={[...meters, ...notes].map(part => part.title).filter(Boolean).join('\n')}
               isInteractive
               width={picture.width}
               height={picture.height}

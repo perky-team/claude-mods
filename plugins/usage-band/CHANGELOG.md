@@ -2,6 +2,14 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.5.0 - 2026-12-22
+
+### Changed
+
+- A bar's tooltip is a list of facts, the same anywhere on the bar. A limit tells what is used and left, the pace against an even spend, when it runs out at this rate (in how long, the time and date, how long before the reset) or how much is used by the reset, the rate that would last until the reset beside the rate so far (an hour, or a day for the week), and the reset with its time and date. The pace and the time inside the bar no longer have tooltips of their own.
+- The context's tooltip is a list too, with the tokens left until the conversation is compacted.
+- What the notches, the faint run and the color mean is told on the phone's explanation, once, and no longer in the tooltip.
+
 ## 2.4.0 - 2026-12-21
 
 ### Changed
