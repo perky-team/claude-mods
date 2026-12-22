@@ -44,7 +44,7 @@ import {
   formatSpanHours,
   formatSpanDays,
 } from './format'
-import { BLUE, CONTEXT_WIDTH, HEX_LEVEL, activitySvg, barsSvg, markSvg } from './svg'
+import { BLUE, CONTEXT_WIDTH, HEX_LEVEL, RULE, activitySvg, barsSvg, markSvg } from './svg'
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
 import { isTyped, loadSamples, remember } from './samples'
@@ -312,8 +312,8 @@ export const register: Register = on => {
 
   // The desktop sets the rows of several mods far apart, with a line between,
   // when the band comes to it as a bare stack of them. Within a Box of one more
-  // prop the stack is one piece to it, and the space between is this Box's: the
-  // desktop's own step. Each row is drawn by itself, as
+  // prop the stack is one piece to it, and what is between is this Box's: a
+  // hairline with a small step on each side. Each row is drawn by itself, as
   // the engine's own stack of several has no space.
   on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
     const { rows } = e.props
@@ -322,15 +322,19 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box } = $.ui.resolve(e)
+    const { Box, Svg } = $.ui.resolve(e)
     const bands = []
 
     for (const row of rows) {
+      if (bands.length > 0) {
+        bands.push(<Svg source={RULE.source} alt="" width={RULE.width} height={RULE.height} />)
+      }
+
       bands.push(await next({ ...e, props: { ...e.props, rows: [row] } }))
     }
 
     return (
-      <Box flexDirection="column" gap="sm">
+      <Box flexDirection="column" gap="xs">
         {bands}
       </Box>
     )

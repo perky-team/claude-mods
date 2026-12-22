@@ -1463,7 +1463,7 @@ test('a compaction and a new auto-compact point show at once, with no turn after
   await ui.unmount()
 })
 
-test('the rows of several mods come to a desktop as one piece; one row, and a terminal, stay as they are', async ($, on) => {
+test('the rows of several mods come to a desktop as one piece with a line between; one row, and a terminal, stay as they are', async ($, on) => {
   const row = (plugin: string) => ({ plugin, tree: { type: 'Text' as const, children: [plugin] } })
   const stack = (rows: ReturnType<typeof row>[]) => ({ type: 'Box' as const, props: { flexDirection: 'column' as const }, children: rows.map(r => r.tree) })
 
@@ -1472,8 +1472,14 @@ test('the rows of several mods come to a desktop as one piece; one row, and a te
   const drawn = (surface: 'desktop' | 'terminal', rows: ReturnType<typeof row>[]) =>
     $.ui.render({ component: 'AbovePromptList', surface, props: { ...BAND.props, rows } } as never) as Promise<unknown>
   const two = [row('usage-band'), row('task-watch')]
+  const three = [...two, row('message-band')]
+  const line = { type: 'Svg', props: { alt: '', height: 1 } }
+  const band = (r: ReturnType<typeof row>) => ({ type: 'Box', children: [r.tree] })
+  const piece = (children: unknown[]) => ({ type: 'Box', props: { flexDirection: 'column', gap: 'xs' }, children })
 
-  expect(await drawn('desktop', two)).toMatchObject({ type: 'Box', props: { flexDirection: 'column', gap: 'sm' }, children: two.map(r => ({ type: 'Box', children: [r.tree] })) })
+  // Between the mods alone: none above the first, none under the last.
+  expect(await drawn('desktop', two)).toMatchObject(piece([band(two[0]!), line, band(two[1]!)]))
+  expect(await drawn('desktop', three)).toMatchObject(piece([band(three[0]!), line, band(three[1]!), line, band(three[2]!)]))
   expect(await drawn('desktop', two.slice(0, 1))).toMatchObject(stack(two.slice(0, 1)))
   expect(await drawn('terminal', two)).toMatchObject(stack(two))
 })

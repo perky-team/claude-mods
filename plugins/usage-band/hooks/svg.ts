@@ -124,6 +124,16 @@ const twinned = (body: string): string =>
 
 const STYLE = '<style>@media (prefers-color-scheme: light){.f{fill:var(--lf)}.s{stroke:var(--ls)}}</style>'
 
+// A hairline between the rows of two mods. Wider than any window: the desktop app
+// cuts a picture to the width there is. Half-seen grey, so it is pale on a dark
+// and on a light ground alike.
+export const RULE = {
+  source:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="1" viewBox="0 0 4096 1" preserveAspectRatio="none"><rect width="4096" height="1" fill="#808080" fill-opacity="0.35"/></svg>',
+  width: 4096,
+  height: 1,
+}
+
 // A limit's bar: wide enough for the percent, the pace and the time inside it.
 const WIDE = 180
 // The context's bar holds the percent alone.

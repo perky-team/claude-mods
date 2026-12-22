@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.6.0 - 2026-12-22
+
+### Added
+
+- In the desktop app a thin pale line stands between the rows of two mods, so it is plain where one ends. A mod alone has none, nor do a terminal and a phone.
+
 ## 2.5.2 - 2026-12-22
 
 ### Fixed
