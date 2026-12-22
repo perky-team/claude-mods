@@ -194,10 +194,10 @@ export const register: Register = (on, options) => {
             ))}
             <Box flexDirection="row" alignItems="center" gap={1}>
               {mark}
+              {items.length === 0 ? null : <Button key="ok" label={okGlyph(ok)} {...bare(ok !== null)} onPress={() => pressOk($)} />}
               {items.length === 0 ? null : (
                 <Button key="menu" label={menuGlyph(isWaiting)} {...bare(isMenu || isWaiting)} onPress={() => togglePanel($, 'menu')} />
               )}
-              {items.length === 0 ? null : <Button key="ok" label={okGlyph(ok)} {...bare(ok !== null)} onPress={() => pressOk($)} />}
               <Button key="stash" label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
               {last === undefined ? null : <Button key="toggle" label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
             </Box>

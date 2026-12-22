@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.5.1 - 2026-12-22
+
+### Fixed
+
+- In the desktop app each fact of a tooltip stands on a line of its own. The app turns line breaks in a picture's tooltip into spaces, so the list ran together in one paragraph.
+
 ## 2.5.0 - 2026-12-22
 
 ### Changed
