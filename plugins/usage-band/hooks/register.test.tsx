@@ -53,7 +53,7 @@ const russian = wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, te
 // drawn ones hold unbreakable spaces and a blank run in place of a line break.
 const readable = (source: unknown): string =>
   String(source).replace(/<title>([^<]*)<\/title>/g, (whole, said: string) =>
-    said.includes('\u00A0') ? `<title>${said.replace(/\u00A0* /g, '\n').replace(/\u00A0+$/, '').replaceAll('\u00A0', ' ')}</title>` : whole,
+    said.includes('\u00A0') ? `<title>${said.replace(/\u00A0* /g, '\n').replace(/\u00A0*\u2800?$/, '').replaceAll('\u00A0', ' ')}</title>` : whole,
   )
 
 test('a reset is written as local hours:minutes day.month', async () => {

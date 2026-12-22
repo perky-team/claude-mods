@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.5.2 - 2026-12-22
+
+### Fixed
+
+- In the desktop app the last fact of a tooltip no longer joins the line before it: the tooltip dropped the blanks that kept them apart. What is left of a long fact keeps a line of its own too.
+
 ## 2.5.1 - 2026-12-22
 
 ### Fixed
