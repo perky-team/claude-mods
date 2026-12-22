@@ -145,7 +145,10 @@ test('a list in a tooltip keeps a line for each fact where line breaks become sp
 
   // The only plain spaces are between the facts: the tooltip wraps there alone.
   expect(said.includes('\n')).toBe(false)
-  expect(lines.map(line => line.replaceAll('\u00A0', ' ').trimEnd())).toEqual(facts)
+  expect(lines.map(line => line.replace('\u2800', '').replaceAll('\u00A0', ' ').trimEnd())).toEqual(facts)
+  // The tooltip drops the blanks at its end: a sign that is no space holds them.
+  expect(said.trimEnd()).toBe(said)
+  expect(said.endsWith('\u00A0\u2800')).toBe(true)
   // Each is wider than half of the tooltip's 800 px, and none than the whole,
   // by the widths seen in Chrome on Linux: 8.3 px a sign, 3.8 px a space.
   for (const line of lines) {
@@ -156,9 +159,13 @@ test('a list in a tooltip keeps a line for each fact where line breaks become sp
     expect(width).toBeLessThan(800)
   }
 
-  // One too long for the tooltip is left to wrap at its own spaces.
+  // One too long for the tooltip is cut into lines, each as wide as the others,
+  // so the next fact does not join what is left of it.
   const long = 'word '.repeat(40).trim()
-  expect(tooltip(`${long}\nb`).startsWith(`${long} b\u00A0`)).toBe(true)
+  const cut = tooltip(`${long}\nb`).split(' ').map(line => line.replace('\u2800', '').replaceAll('\u00A0', ' ').trimEnd())
+  expect(cut.length).toBeGreaterThan(2)
+  expect(cut.slice(0, -1).join(' ')).toBe(long)
+  expect(cut.at(-1)).toBe('b')
   // Signs of double width count so.
   expect(tooltip('周限额\nb').split(' ')[0]!.length).toBeLessThan(tooltip('abc\nb').split(' ')[0]!.length)
 })

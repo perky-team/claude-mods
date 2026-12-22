@@ -155,16 +155,31 @@ const run = (x: number, y: number, text: string, color: string, anchor: 'start' 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 // The desktop app turns a line break in a picture's text into a space, so a
-// list would run together in its tooltip. The tooltip wraps at 800 px and only
+// list would run together in its tooltip. That wraps at 800 px (640 px was seen on
+// a screen of 1280) and only
 // at a plain space: with none inside a line, and each line padded past half of
 // that, no two fit side by side and each fact gets a line of its own. Widths
 // are of the tooltip's font as measured on Linux, with room to spare.
 const NBSP = '\u00A0'
-const LINE = 600
-const LINE_MOST = 740
+const LINE = 680
+const LINE_MOST = 700
 const SIGN = 8.3
 const WIDE_SIGN = 15
 const BLANK = 3.8
+// The blanks at the end of the whole text are cut off, and a short last line
+// would then join the one before it: this sign shows nothing and is no space.
+const END = '\u2800'
+
+const tipWidth = (text: string): number =>
+  [...text].reduce((all, sign) => all + (sign === ' ' ? BLANK : sign >= '\u2E80' ? WIDE_SIGN : SIGN), 0)
+
+// A line too long for the tooltip, cut at its spaces into ones that fit.
+const wrapped = (line: string): string[] =>
+  line.split(' ').reduce<string[]>((lines, word) => {
+    const last = lines.at(-1)
+
+    return last === undefined || tipWidth(`${last} ${word}`) > LINE_MOST ? [...lines, word] : [...lines.slice(0, -1), `${last} ${word}`]
+  }, [])
 
 export const tooltip = (text: string): string => {
   if (!text.includes('\n')) {
@@ -173,13 +188,10 @@ export const tooltip = (text: string): string => {
 
   return text
     .split('\n')
-    .map(line => {
-      const width = [...line].reduce((all, sign) => all + (sign === ' ' ? BLANK : sign >= '\u2E80' ? WIDE_SIGN : SIGN), 0)
-
-      // A line too long for the tooltip wraps at its own spaces.
-      return width > LINE_MOST ? line : line.replaceAll(' ', NBSP) + NBSP.repeat(Math.max(0, Math.ceil((LINE - width) / BLANK)))
-    })
+    .flatMap(wrapped)
+    .map(line => line.replaceAll(' ', NBSP) + NBSP.repeat(Math.max(1, Math.ceil((LINE - tipWidth(line)) / BLANK))))
     .join(' ')
+    .replace(/\u00A0$/, END)
 }
 
 // A part of the picture with a tooltip: the unseen rect makes the gaps between
