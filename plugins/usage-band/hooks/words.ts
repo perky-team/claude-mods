@@ -15,23 +15,29 @@ export type Words = {
   // Each limit as a title, and inside a sentence.
   fiveHour: string
   sevenDay: string
-  inText: { fiveHour: string; sevenDay: string }
-  resets: (at: string) => string
   readAgo: (minutes: number) => string
   notRead: string
-  context: (percent: string) => string
+  context: string
+  contextUsed: (percent: string) => string
   contextOf: (percent: string, tokens: string, window: string) => string
-  contextOfPoint: (percent: string, tokens: string, point: string, window: string, ofWindow: string) => string
-  ahead: (points: number) => string
-  under: (points: number) => string
-  even: string
-  plan: (limit: string, expected: number, used: number) => string
-  lasts: string
-  usedUp: (span: string) => string
-  runsOut: (span: string, before: string) => string
-  left: (span: string, at: string, limit: string) => string
-  paceMark: string
-  forecast: (percent: string) => string
+  contextOfPoint: (percent: string, tokens: string, point: string) => string
+  contextLeft: (tokens: string) => string
+  contextWindow: (window: string, percent: string) => string
+  // The facts of a limit, a line each.
+  used: (percent: number, left: number) => string
+  ahead: (points: number, expected: number) => string
+  under: (points: number, expected: number) => string
+  even: (expected: number) => string
+  tooEarly: string
+  lasts: (percent: string) => string
+  usedUp: string
+  runsOut: (span: string, at: string, before: string) => string
+  // A rate of spend, in percent of the limit by the hour or by the day.
+  rate: { hour: (percent: string) => string; day: (percent: string) => string }
+  budget: (rate: string) => string
+  budgetSoFar: (rate: string, soFar: string) => string
+  left: (span: string, at: string) => string
+  marks: string
   noCache: string
   cache: (share: string, read: string, written: string, uncached: string) => string
   cacheSession: (share: string, read: string, total: string) => string
@@ -54,24 +60,28 @@ export const ENGLISH = {
   minute: 'm',
   fiveHour: '5-hour limit',
   sevenDay: 'Weekly limit',
-  fiveHourInText: '5-hour limit',
-  sevenDayInText: 'weekly limit',
-  resets: 'resets {at}',
   readAgo: 'read {minutes} min ago',
   notRead: 'not read in this session yet',
-  context: 'Context {percent}',
-  contextOf: 'Context {percent}: {tokens} of {window}',
-  contextOfPoint: "Context {percent} of the auto-compact point: {tokens} of {point}\nThe model's window is {window} ({ofWindow} used); past the notches the conversation is compacted.",
-  ahead: 'Pace: {points}% ahead of an even spend',
-  under: 'Pace: {points}% under an even spend',
-  even: 'Pace: on an even spend',
-  plan: 'Spread evenly over the window, the {limit} would be at {expected}% by now; it is at {used}%.',
-  lasts: 'At this rate it lasts until the reset.',
-  usedUp: 'Used up; it frees at the reset in {span}.',
-  runsOut: 'At this rate it runs out in {span}, {before} before the reset.',
-  left: 'Resets in {span}, at {at}: the {limit} starts again from 0%.',
-  paceMark: 'The notches mark where an even spend would stand by now; the fill is colored by the pace.',
-  forecast: 'The faint run past the fill: about {percent} by the reset at this rate.',
+  context: 'Context',
+  contextUsed: 'Used: {percent}',
+  contextOf: 'Used: {percent}, {tokens} of {window}',
+  contextOfPoint: 'Used: {percent} of the auto-compact point, {tokens} of {point}',
+  contextLeft: 'Left until the conversation is compacted (the notches): {tokens}',
+  contextWindow: "The model's window: {window}, {percent} used",
+  used: 'Used: {percent}%, {left}% left',
+  ahead: 'Pace: {points}% ahead of an even spend ({expected}% by now)',
+  under: 'Pace: {points}% under an even spend ({expected}% by now)',
+  even: 'Pace: on an even spend ({expected}% by now)',
+  tooEarly: 'At this rate: too early in the window to tell',
+  lasts: 'At this rate: lasts, about {percent} used by the reset',
+  usedUp: 'Used up: nothing left until the reset',
+  runsOut: 'At this rate: runs out in {span}, at {at}, {before} before the reset',
+  perHour: '{percent}% an hour',
+  perDay: '{percent}% a day',
+  budget: 'To last until the reset: at most {rate}',
+  budgetSoFar: 'To last until the reset: at most {rate}; so far {soFar}',
+  left: 'Resets in {span}, at {at}',
+  marks: 'On the bar: notches for an even spend by now, a faint run for the forecast, the color for the pace',
   noCache: 'Prompt cache: no turn has ended yet in this session.',
   cache: "Prompt cache: {share} of the last turn's input came from the cache ({read} read, {written} written, {uncached} uncached).",
   cacheSession: 'This session: {share} ({read} of {total} input tokens).',
@@ -93,23 +103,27 @@ export const wordsOf = (table: Table): Words => {
     units: { day: say('day'), hour: say('hour'), minute: say('minute') },
     fiveHour: say('fiveHour'),
     sevenDay: say('sevenDay'),
-    inText: { fiveHour: say('fiveHourInText'), sevenDay: say('sevenDayInText') },
-    resets: at => say('resets', { at }),
     readAgo: minutes => say('readAgo', { minutes }),
     notRead: say('notRead'),
-    context: percent => say('context', { percent }),
+    context: say('context'),
+    contextUsed: percent => say('contextUsed', { percent }),
     contextOf: (percent, tokens, window) => say('contextOf', { percent, tokens, window }),
-    contextOfPoint: (percent, tokens, point, window, ofWindow) => say('contextOfPoint', { percent, tokens, point, window, ofWindow }),
-    ahead: points => say('ahead', { points }),
-    under: points => say('under', { points }),
-    even: say('even'),
-    plan: (limit, expected, used) => say('plan', { limit, expected, used }),
-    lasts: say('lasts'),
-    usedUp: span => say('usedUp', { span }),
-    runsOut: (span, before) => say('runsOut', { span, before }),
-    left: (span, at, limit) => say('left', { span, at, limit }),
-    paceMark: say('paceMark'),
-    forecast: percent => say('forecast', { percent }),
+    contextOfPoint: (percent, tokens, point) => say('contextOfPoint', { percent, tokens, point }),
+    contextLeft: tokens => say('contextLeft', { tokens }),
+    contextWindow: (window, percent) => say('contextWindow', { window, percent }),
+    used: (percent, left) => say('used', { percent, left }),
+    ahead: (points, expected) => say('ahead', { points, expected }),
+    under: (points, expected) => say('under', { points, expected }),
+    even: expected => say('even', { expected }),
+    tooEarly: say('tooEarly'),
+    lasts: percent => say('lasts', { percent }),
+    usedUp: say('usedUp'),
+    runsOut: (span, at, before) => say('runsOut', { span, at, before }),
+    rate: { hour: percent => say('perHour', { percent }), day: percent => say('perDay', { percent }) },
+    budget: rate => say('budget', { rate }),
+    budgetSoFar: (rate, soFar) => say('budgetSoFar', { rate, soFar }),
+    left: (span, at) => say('left', { span, at }),
+    marks: say('marks'),
     noCache: say('noCache'),
     cache: (share, read, written, uncached) => say('cache', { share, read, written, uncached }),
     cacheSession: (share, read, total) => say('cacheSession', { share, read, total }),

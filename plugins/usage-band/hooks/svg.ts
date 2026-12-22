@@ -13,9 +13,6 @@ export type Meter = {
   pace: Pace | null
   // What a pointer resting on the bar is told, where the surface shows it.
   title?: string
-  // The same for the pace badge and for the time left.
-  paceTitle?: string
-  leftTitle?: string
   // A reading too old to trust: the meter is drawn faded.
   stale?: boolean
   // A short name before the bar ("5h"), where nothing else says which it is.
@@ -287,34 +284,27 @@ export const barsSvg = (
     const start = x
     const end = x + bar
     const fade = (drawn: string) => (meter.stale && drawn ? `<g opacity="${STALE_OPACITY}">${drawn}</g>` : drawn)
-    const zones: string[] = []
 
     if (meter.percent !== null) {
       marks += inside(start + INSIDE, formatPercent(meter.percent), MARK, 'start')
     }
 
     if (meter.pace !== null) {
-      const text = formatPace(meter.pace)
-      const half = labelWidth(text) / 2
-      const middle = start + bar / 2
-
-      zones.push(titled(meter.paceTitle, middle - half - 4, middle + half + 4, height, fade(inside(middle, text, MARK, 'middle'))))
+      marks += inside(start + bar / 2, formatPace(meter.pace), MARK, 'middle')
     }
 
     if (meter.left) {
-      const right = end - INSIDE
-      const width = labelWidth(meter.left)
       // The time to the reset is plain, as the other figures: red is kept for
       // a limit that runs out first.
       const color = meter.isRunOut ? HEX_LEVEL.error : MARK
 
-      zones.push(titled(meter.leftTitle, right - width - 4, right + 4, height, fade(inside(right, meter.left, color, 'end'))))
+      marks += inside(end - INSIDE, meter.left, color, 'end')
     }
 
     x = end
-    // The bar answers the pointer with its own title, the pace and the time
-    // over it with theirs; a faded meter fades every part.
-    body += titled(meter.title, from, x, height, fade(marks)) + zones.join('')
+    // The whole bar answers the pointer with one title; a faded meter fades
+    // every part.
+    body += titled(meter.title, from, x, height, fade(marks))
   })
 
   for (const note of notes) {

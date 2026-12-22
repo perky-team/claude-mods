@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
 import { barsSvg, lightTwin, textWidth } from './svg'
-import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, paceTitle, leftTitle, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, runsOutTitle, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, limitFacts, listed, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 
@@ -160,33 +160,57 @@ test('the band draws three meters and the pace, on both surfaces', async ($, on)
   await desktop.unmount()
 })
 
-test('the pace badge and the time left each say what they mean', async () => {
+test('a limit tells its facts as a list: the use, the pace, the forecast, a rate that lasts, the reset', async () => {
   const reset = Date.parse(fiveHourReset)
   // Two hours of the five gone.
   const now = reset - 3 * 60 * 60 * 1000
+  const facts = (percentUsed: number, at = now) => limitFacts({ percentUsed, resetsAt: fiveHourReset }, FIVE_HOURS_MS, at)
 
-  expect(paceTitle('5-hour limit', { percentUsed: 60, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
-    'Pace: 20% ahead of an even spend\n' +
-      // The time in the bar says when it runs out: this leaves it to that.
-      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 60%.',
-  )
-  expect(paceTitle('5-hour limit', { percentUsed: 30, resetsAt: fiveHourReset }, FIVE_HOURS_MS, now)).toBe(
-    'Pace: 10% under an even spend\n' +
-      'Spread evenly over the window, the 5-hour limit would be at 40% by now; it is at 30%.\n' +
-      'At this rate it lasts until the reset.',
-  )
-  expect(paceTitle('5-hour limit', { percentUsed: 30, resetsAt: null }, FIVE_HOURS_MS, now)).toBe(undefined)
-  expect(leftTitle('5-hour limit', { percentUsed: 30, resetsAt: fiveHourReset }, now)?.startsWith('Resets in 3h 00m, at ')).toBe(true)
+  expect(facts(60)).toEqual([
+    'Used: 60%, 40% left',
+    'Pace: 20% ahead of an even spend (40% by now)',
+    'At this rate: runs out in 1h 20m, at 17:00 22.11, 1h 40m before the reset',
+    'To last until the reset: at most 13% an hour; so far 30% an hour',
+    'Resets in 3h 00m, at 18:40 22.11',
+  ])
+  expect(facts(30)).toEqual([
+    'Used: 30%, 70% left',
+    'Pace: 10% under an even spend (40% by now)',
+    'At this rate: lasts, about 75% used by the reset',
+    'To last until the reset: at most 23% an hour; so far 15% an hour',
+    'Resets in 3h 00m, at 18:40 22.11',
+  ])
+  expect(facts(40)[1]).toBe('Pace: on an even spend (40% by now)')
+  // Used up: no rate, only when it is back.
+  expect(facts(100)).toEqual([
+    'Used: 100%, 0% left',
+    'Pace: 60% ahead of an even spend (40% by now)',
+    'Used up: nothing left until the reset',
+    'Resets in 3h 00m, at 18:40 22.11',
+  ])
+  // Near the reset any rate lasts: no advice.
+  expect(facts(30, reset - 10 * 60 * 1000).some(fact => fact.startsWith('To last'))).toBe(false)
+
+  // A hair too fast: the two rates do not read the same.
+  expect(facts(63.5, reset - 113 * 60 * 1000)[3]).toBe('To last until the reset: at most 19% an hour; so far 20% an hour')
+
+  // The week goes by the day: two days gone.
+  const week = limitFacts({ percentUsed: 14, resetsAt: sevenDayReset }, WEEK_MS, Date.parse(sevenDayReset) - 5 * 24 * 60 * 60 * 1000)
+  expect(week[3]).toBe('To last until the reset: at most 17% a day; so far 7% a day')
+  expect(week[4]).toBe(`Resets in 5d, at ${formatReset(sevenDayReset)}`)
+
+  // No reset known: the use alone. No reading: nothing.
+  expect(limitFacts({ percentUsed: 30, resetsAt: null }, FIVE_HOURS_MS, now)).toEqual(['Used: 30%, 70% left'])
+  expect(limitFacts(null, FIVE_HOURS_MS, now)).toEqual([])
+  expect(listed('Name', [])).toBe('Name')
+  expect(listed('Name', ['a', 'b'])).toBe('Name\n• a\n• b')
   expect(formatSpan(5 * 24 * 60 * 60 * 1000 + 19 * 60 * 60 * 1000 + 3 * 60 * 1000)).toBe('5d 19h')
   expect(formatSpan(45 * 60 * 1000)).toBe('45m')
 
-  const picture = barsSvg([
-    { percent: 60, left: '03:00', pace: { expected: 40, delta: 20 }, title: 'Bar', paceTitle: 'Badge', leftTitle: 'Time' },
-  ])
-
-  expect(picture.source.includes('<title>Bar</title>')).toBe(true)
-  expect(picture.source.includes('<title>Badge</title>')).toBe(true)
-  expect(picture.source.includes('<title>Time</title>')).toBe(true)
+  // One title over the whole bar, the figures inside it too.
+  const picture = barsSvg([{ percent: 60, left: '03:00', pace: { expected: 40, delta: 20 }, title: 'Bar' }])
+  expect(picture.source.match(/<title>/g)).toHaveLength(1)
+  expect(picture.source).toMatch(/<g><title>Bar<\/title>.*>▲ \+20%<\/text>.*>03:00<\/text><\/g>/)
 })
 
 test('the forecast is where the use stands at the reset, at the rate so far', async () => {
@@ -208,8 +232,6 @@ test('the forecast is where the use stands at the reset, at the rate so far', as
   expect(runsOutIn(at(30), FIVE_HOURS_MS, now)).toBe(null)
   expect(runsOutIn(at(100), FIVE_HOURS_MS, now)).toBe(null)
   expect(runsOutIn(at(60), FIVE_HOURS_MS, reset - FIVE_HOURS_MS + 60 * 1000)).toBe(null)
-  expect(runsOutTitle(at(60), FIVE_HOURS_MS, now)).toBe('At this rate it runs out in 1h 20m, 1h 40m before the reset.')
-  expect(runsOutTitle(at(30), FIVE_HOURS_MS, now)).toBe(undefined)
 
   expect(formatSpanHours(52 * 60 * 1000)).toBe('00:52')
   expect(formatSpanHours(80 * 60 * 1000 + 1)).toBe('01:21')
@@ -235,12 +257,14 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   // The engine's 59 is anything from 59 to 60: reckoned from 59.5.
   expect(source).toContain('>01:22</text>')
   expect(source.includes('>03:00</text>')).toBe(false)
-  expect(source).toContain('<title>At this rate it runs out in 1h 22m, 1h 38m before the reset.\nResets in 3h 00m, at ')
-  // The bar says what its marks are: the notches, the color, the forecast.
-  expect(source).toMatch(/<title>5-hour limit 60% · resets [^<]*\nThe notches mark where an even spend would stand by now; the fill is colored by the pace\.\nThe faint run past the fill: about 149% by the reset at this rate\.<\/title>/)
-  // The pace and the time inside it answer with their own.
-  expect(source).toContain('<title>Pace: 20% ahead of an even spend')
-  expect(source.indexOf('<title>Pace: 20%')).toBeGreaterThan(source.indexOf('<title>5-hour limit'))
+  expect(source).toContain(
+    '<title>5-hour limit\n' +
+      '• Used: 60%, 40% left\n' +
+      '• Pace: 20% ahead of an even spend (40% by now)\n' +
+      '• At this rate: runs out in 1h 22m, at 17:01 22.11, 1h 38m before the reset\n' +
+      '• To last until the reset: at most 13% an hour; so far 30% an hour\n' +
+      '• Resets in 3h 00m, at 18:40 22.11</title>',
+  )
   // The forecast runs to the end of the bar, red like the fill of a fast pace.
   expect(source).toMatch(/<rect [^>]*width="180"[^>]*fill="#ef4444"[^>]*fill-opacity="0.35"/)
 
@@ -250,10 +274,10 @@ test('a limit that runs out before the reset shows the run-out time, its tooltip
   await terminal.unmount()
   expect(time?.props.color).toBe('error')
 
-  // A phone says when it runs out once, not under the pace as well.
+  // A phone says when it runs out once.
   const phone = await $.ui.mount({ ...BAND, surface: 'mobile' })
   await phone.press({ key: 'explain' })
-  const said = (await phone.findAll({ type: 'Text' })).filter(t => /^ *At this rate it runs out/.test(t.text))
+  const said = (await phone.findAll({ type: 'Text' })).filter(t => /At this rate: runs out/.test(t.text))
   await phone.unmount()
   expect(said).toHaveLength(1)
 })
@@ -284,24 +308,29 @@ test('the pace goes by the middle of the point the panel shows, and runs out onl
   expect(formatPace(windowPace(hair, FIVE_HOURS_MS, half)!)).toBe('= 0%')
   expect(forecastOf(windowPace(hair, FIVE_HOURS_MS, half))).toBeGreaterThan(100)
   expect(runsOutIn(hair, FIVE_HOURS_MS, half)).toBe(null)
-  expect(runsOutTitle(hair, FIVE_HOURS_MS, half)).toBe(undefined)
+  expect(limitFacts(hair, FIVE_HOURS_MS, half)[2]).toBe('At this rate: lasts, about 100% used by the reset')
   // A point ahead on the badge runs out.
   expect(runsOutIn({ percentUsed: 51, resetsAt: fiveHourReset }, FIVE_HOURS_MS, half)).not.toBe(null)
 
   // The engine's 99 is not used up: there is room until 100.
-  expect(paceTitle('limit', read(99), FIVE_HOURS_MS, at(290))).not.toContain('Used up')
-  expect(paceTitle('limit', read(100), FIVE_HOURS_MS, at(290))).toContain('Used up')
+  expect(limitFacts(read(99), FIVE_HOURS_MS, at(290)).join()).not.toContain('Used up')
+  expect(limitFacts(read(100), FIVE_HOURS_MS, at(290)).join()).toContain('Used up')
 })
 
-test('the pace tooltip says nothing of a rate the bar does not draw', () => {
+test('early in a window the list says it is too early for a forecast, and what rate would last', () => {
   const reset = Date.parse(fiveHourReset)
   // Twenty minutes in, 8% used: too early for a forecast, so no run-out either.
   const now = reset - FIVE_HOURS_MS + 20 * 60 * 1000
   const limit = { percentUsed: 8, resetsAt: fiveHourReset }
 
   expect(forecastOf(windowPace(limit, FIVE_HOURS_MS, now))).toBe(null)
-  expect(paceTitle('limit', limit, FIVE_HOURS_MS, now)).not.toContain('runs out')
-  expect(paceTitle('limit', limit, FIVE_HOURS_MS, now)).not.toContain('lasts')
+  expect(limitFacts(limit, FIVE_HOURS_MS, now)).toEqual([
+    'Used: 8%, 92% left',
+    'Pace: 1% ahead of an even spend (7% by now)',
+    'At this rate: too early in the window to tell',
+    'To last until the reset: at most 19% an hour',
+    'Resets in 4h 40m, at 18:40 22.11',
+  ])
 })
 
 test('a span reads the same whole minutes in the bar and in its tooltip', () => {
@@ -314,7 +343,7 @@ test('a span reads the same whole minutes in the bar and in its tooltip', () => 
   const reset = Date.parse(fiveHourReset)
   const now = reset - 3 * 60 * 60 * 1000 + 17 * 1000
   const limit = { percentUsed: 59.5, resetsAt: fiveHourReset }
-  const title = runsOutTitle(limit, FIVE_HOURS_MS, now)!
+  const title = limitFacts(limit, FIVE_HOURS_MS, now)[2]!
   const [run, before] = [...title.matchAll(/(\d+)h (\d+)m/g)].map(m => Number(m[1]) * 60 + Number(m[2]))
   expect(run! + before!).toBe(Math.ceil((reset - now) / 60000))
   expect(formatSpanHours(runsOutIn(limit, FIVE_HOURS_MS, now)!)).toBe(`${String(Math.floor(run! / 60)).padStart(2, '0')}:${String(run! % 60).padStart(2, '0')}`)
@@ -767,7 +796,7 @@ test('limits not read for five minutes are drawn faded, with their age', async (
     const source = String(pictures.find(picture => String(picture.props.source).includes('Context'))?.props.source)
     await ui.unmount()
 
-    return { limit: source.includes('<g opacity="0.4">'), age: /read \d+ min ago/.exec(source)?.[0] ?? '' }
+    return { limit: source.includes('<g opacity="0.4">'), age: /Read \d+ min ago/.exec(source)?.[0] ?? '' }
   }
 
   expect(await faded('terminal')).toEqual({ limit: false, context: false })
@@ -778,7 +807,7 @@ test('limits not read for five minutes are drawn faded, with their age', async (
   expect((await faded('terminal')).limit).toBe(false)
   await clock.advance(60 * 1000 + 1)
   expect(await faded('terminal')).toEqual({ limit: true, context: false })
-  expect(await faded('desktop')).toEqual({ limit: true, age: 'read 6 min ago' })
+  expect(await faded('desktop')).toEqual({ limit: true, age: 'Read 6 min ago' })
 
   // A measure with no limits (context alone) keeps the old reading faded.
   await $.session.measure({ context: { window: 200000, percent: 44 }, rateLimits: [], changed: ['context'] })
@@ -924,13 +953,14 @@ test('on a phone each meter has a row and a name, and a button says what they me
   expect(await phone.find({ type: 'Text', text: /even spend/ })).toBeFalsy()
 
   await phone.press({ key: 'explain' })
-  expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit 60%/ }))).toBeTruthy()
-  expect((await phone.find({ type: 'Text', text: /^Pace: 20% ahead of an even spend$/ }))).toBeTruthy()
-  // The bar's own lines under its name, each a line of its own, dimmed as the others.
-  expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit 60%[^\n]*$/ }))).toBeTruthy()
-  const notches = await phone.find({ type: 'Text', text: /^The notches mark where an even spend would stand by now/ })
-  expect(notches?.props.dimColor).toBe(true)
-  expect((await phone.find({ type: 'Text', text: /^Resets in 3h 00m/ }))).toBeTruthy()
+  expect((await phone.find({ type: 'Text', text: /^ctx · Context: how full this conversation is\.$/ }))).toBeTruthy()
+  expect((await phone.find({ type: 'Text', text: /^• Used: 13%$/ }))).toBeTruthy()
+  // Each limit's facts under its name, each a line of its own, dimmed.
+  expect((await phone.find({ type: 'Text', text: /^5h · 5-hour limit$/ }))).toBeTruthy()
+  expect((await phone.find({ type: 'Text', text: /^• Pace: 20% ahead of an even spend \(40% by now\)$/ }))?.props.dimColor).toBe(true)
+  expect((await phone.find({ type: 'Text', text: /^• Resets in 3h 00m, at / }))).toBeTruthy()
+  // What the marks are is said once, for both.
+  expect(await phone.findAll({ type: 'Text', text: /^On the bar: notches/ })).toHaveLength(1)
 
   await phone.press({ key: 'explain' })
   expect(await phone.find({ type: 'Text', text: /even spend/ })).toBeFalsy()
@@ -1009,9 +1039,8 @@ test('a stale limit says its age once, in a line of its own', async ($, on) => {
   const source = String((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   await desktop.unmount()
 
-  const expected = `${leftTitle('5-hour limit', { percentUsed: 32, resetsAt: fiveHourReset }, await clock.now())}\nRead 6 min ago`
-  expect(source.includes(`<title>${expected}</title>`)).toBe(true)
-  expect(source.includes('Read read')).toBe(false)
+  expect(source).toContain(`• Resets in 2h 54m, at ${formatReset(fiveHourReset)}\n• Read 6 min ago</title>`)
+  expect(source.match(/Read 6 min ago/g)).toHaveLength(1)
 })
 
 test('limits a starting session holds are faded until a reading of its own', async ($, on) => {
@@ -1036,12 +1065,11 @@ test('limits a starting session holds are faded until a reading of its own', asy
 
     return {
       dim,
-      said: source.includes(`5-hour limit 32% · resets ${formatReset(fiveHourReset)} · not read in this session yet`),
-      line: source.includes('\nNot read in this session yet</title>'),
+      line: source.includes('\n• Not read in this session yet</title>'),
     }
   }
 
-  expect(await look()).toEqual({ dim: true, said: true, line: true })
+  expect(await look()).toEqual({ dim: true, line: true })
 
   // A response of its own brings them back.
   await $.session.measure({
@@ -1049,7 +1077,7 @@ test('limits a starting session holds are faded until a reading of its own', asy
     rateLimits: [{ kind: 'five_hour', percentUsed: 31, resetsAt: fiveHourReset }],
     changed: ['rateLimits'],
   })
-  expect(await look()).toEqual({ dim: false, said: false, line: false })
+  expect(await look()).toEqual({ dim: false, line: false })
 })
 
 test('a reading with neither window leaves the limits alone', async ($, on) => {
@@ -1319,12 +1347,12 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   expect(figures.fillShare).toBe(0.3589)
   expect(figures.mark).toBe(0.4)
   expect(figures.title).toBe(
-    "Context 90% of the auto-compact point: 359K of 400K\nThe model's window is 1M (36% used); past the notches the conversation is compacted.",
+    "Context\n• Used: 90% of the auto-compact point, 359K of 400K\n• Left until the conversation is compacted (the notches): 41K\n• The model's window: 1M, 36% used",
   )
   // Compacted at the window's end: the share of the window, no mark.
-  expect(contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 })).toEqual({ percent: 45.9807, title: 'Context 46%: 460K of 1M' })
+  expect(contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 })).toEqual({ percent: 45.9807, title: 'Context\n• Used: 46%, 460K of 1M' })
   // No breakdown: the engine's own figure.
-  expect(contextFigures(35, null)).toEqual({ percent: 35, title: 'Context 35%' })
+  expect(contextFigures(35, null)).toEqual({ percent: 35, title: 'Context\n• Used: 35%' })
 
   // The terminal: the fill of the window, the figure of the point, dots past it.
   expect(barRuns(90, 0.3589, 0.4).map(r => r.text).join('')).toBe('90%████░│···········')
@@ -1357,7 +1385,7 @@ test('the context bar counts to the auto-compact point, spans the whole window, 
   expect(picture).toMatch(/<path [^>]*d="M37.5 0H44.5L41 4ZM37.5 22H44.5L41 18Z" fill="#f4f4f5"/)
   expect(picture.includes('stroke-opacity="0.45"')).toBe(true)
   expect(picture.includes('>90%</text>')).toBe(true)
-  expect(picture.includes('<title>Context 90% of the auto-compact point: 359K of 400K')).toBe(true)
+  expect(picture.includes('<title>Context\n• Used: 90% of the auto-compact point, 359K of 400K')).toBe(true)
   await desktop.unmount()
 
   // A host with no breakdown: the bar is the engine's share of the window again.
@@ -1476,7 +1504,7 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
   // Told by what another session kept, before a word is typed here.
   const shown = await tips()
 
-  for (const said of [russian.about, russian.done, `${russian.fiveHour} 31% · [ru] resets`, russian.under(9), `[ru] Resets in 3${russian.units.hour} 00${russian.units.minute}`, russian.noCache, russian.agents(0), russian.commands(0)]) {
+  for (const said of [russian.about, russian.done, `<title>${russian.fiveHour}\n• ${russian.used(31, 69)}`, russian.under(9, 40), `[ru] Resets in 3${russian.units.hour} 00${russian.units.minute}`, russian.noCache, russian.agents(0), russian.commands(0)]) {
     expect([said, shown.includes(said)]).toEqual([said, true])
   }
 
@@ -1484,6 +1512,7 @@ test('the tooltips are in the language the person writes in', async ($, on) => {
 
   expect(phone).toContain(russian.howFull)
   expect(phone).toContain(russian.signs)
+  expect(phone).toContain(russian.marks)
 
   // The first message here outweighs what was kept; a command or a notice says nothing.
   await $.prompt.submit({ text: 'перейди на русский', origin: { kind: 'task-notification' }, wait: false } as never)
@@ -1499,10 +1528,8 @@ test('the tooltips are whole in every language', () => {
   const limit = (percentUsed: number) => ({ percentUsed, resetsAt: new Date(now + 2 * 3600_000).toISOString() })
 
   for (const words of [ENGLISH_WORDS, russian]) {
-    const name = words.inText.fiveHour
     const said = [
-      ...[0, 30, 60, 80, 100].map(used => paceTitle(name, limit(used), FIVE_HOURS_MS, now, words)),
-      leftTitle(name, limit(5), now, words),
+      ...[0, 30, 60, 80, 100].flatMap(used => limitFacts(limit(used), FIVE_HOURS_MS, now, words)),
       contextFigures(35, null, words).title,
       contextFigures(46, { tokens: 459807, at: 1000000, window: 1000000 }, words).title,
       contextFigures(35, { tokens: 358900, at: 400000, window: 1000000 }, words).title,
@@ -1519,12 +1546,13 @@ test('the tooltips are whole in every language', () => {
 
     const all = said.join('\n')
 
-    for (const figure of [name, '90%', '75%', '459K'.replace('459', '460'), '359K', '400K', '1M', '6', '5K', '2']) {
+    for (const figure of ['90%', '75%', '459K'.replace('459', '460'), '359K', '400K', '1M', '6', '5K', '2']) {
       expect([figure, all.includes(figure)]).toEqual([figure, true])
     }
 
-    expect(all).toContain(words.even)
-    expect(all).toContain(words.lasts)
+    expect(all).toContain(words.even(60))
+    expect(all).toContain(words.lasts('50%'))
+    expect(all).toContain(words.usedUp)
   }
 })
 
@@ -1645,16 +1673,12 @@ test('the figures at their limits', () => {
   expect([0, 0.4, 1, 9, 10, 11, -5].map(pace)).toEqual(['success', 'success', 'warning', 'warning', 'error', 'error', 'success'])
   expect([999, 1000, 9999].map(formatTokens)).toEqual(['999', '1K', '10K'])
   expect([0, 24, 25].map(hours => formatSpan(hours * 3600_000))).toEqual(['0m', '1d', '1d 1h'])
-  expect(paceTitle('limit', limit(100, 1), FIVE_HOURS_MS, now)).toContain('Used up; it frees at the reset in 1h 00m.')
-  // At the very start no rate to go by: the tooltip says nothing of it.
-  expect(paceTitle('limit', limit(0, 5), FIVE_HOURS_MS, now)).not.toContain('it lasts')
-  expect(paceTitle('limit', limit(0, 2), FIVE_HOURS_MS, now)).toContain('it lasts until the reset')
-  expect(paceTitle('limit', null, FIVE_HOURS_MS, now)).toBe(undefined)
-  expect(leftTitle('limit', null, now)).toBe(undefined)
-  expect(leftTitle('limit', { percentUsed: 5, resetsAt: null } as never, now)).toBe(undefined)
+  // At the very start there is no rate to go by; with nothing used, it lasts.
+  expect(limitFacts(limit(0, 5), FIVE_HOURS_MS, now)[2]).toBe('At this rate: too early in the window to tell')
+  expect(limitFacts(limit(0, 2), FIVE_HOURS_MS, now)[2]).toBe('At this rate: lasts, about 0% used by the reset')
   // A breakdown of no window or no point is none.
-  expect(contextFigures(30, { tokens: 5, at: 0, window: 10 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context 30%' })
-  expect(contextFigures(30, { tokens: 5, at: 5, window: 0 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context 30%' })
+  expect(contextFigures(30, { tokens: 5, at: 0, window: 10 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context\n• Used: 30%' })
+  expect(contextFigures(30, { tokens: 5, at: 5, window: 0 }, ENGLISH_WORDS)).toEqual({ percent: 30, title: 'Context\n• Used: 30%' })
 })
 
 test('a count at work is blue, at rest grey; so is the mark of the turn', async ($, on) => {

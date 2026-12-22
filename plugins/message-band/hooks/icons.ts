@@ -16,6 +16,9 @@ export const markSvg = (about: string): { source: string; width: number; height:
 // The quick messages. An hourglass while a compaction waits or runs.
 export const menuGlyph = (isWaiting: boolean): string => (isWaiting ? '⏳' : '💬')
 
+// The short yes. Pressed once it asks for the second press by its word.
+export const okGlyph = (armed: string | null): string => (armed === null ? '👌' : `👌 ${armed}?`)
+
 // The last message in full, with the ones before it.
 export const PIN_GLYPH = '📌'
 

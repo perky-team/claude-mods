@@ -91,16 +91,9 @@ export const isUnread = (snap: Snapshot): boolean =>
 // Whether the limits are drawn faded: too old, or of an unknown age.
 export const isFaded = (snap: Snapshot, now: number): boolean => isStale(snap.limitsAt, now) || isUnread(snap)
 
-// The age of the limits, after their figure: " · read 6 min ago".
-export const formatAge = (limitsAt: number | null, now: number, words: Words = ENGLISH_WORDS): string => {
-  const said = limitsAt === null ? words.notRead : words.readAgo(Math.floor((now - limitsAt) / 60000))
-
-  return ` · ${said}`
-}
-
-// The same as a line of a tooltip of its own: "Read 6 min ago".
+// The age of the limits, as a line of their tooltip: "Read 6 min ago".
 export const ageLine = (limitsAt: number | null, now: number, words: Words = ENGLISH_WORDS): string => {
-  const said = formatAge(limitsAt, now, words).slice(' · '.length)
+  const said = limitsAt === null ? words.notRead : words.readAgo(Math.floor((now - limitsAt) / 60000))
 
   return said.charAt(0).toUpperCase() + said.slice(1)
 }
@@ -366,23 +359,6 @@ export const formatSpanDays = (ms: number): string => {
   return `${Math.floor(hours / 24)}:${two(hours % 24)}:${two(minutes % 60)}`
 }
 
-// What the time means where it is the run-out, not the reset.
-export const runsOutTitle = (limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
-  const runsOut = runsOutIn(limit, length, now)
-  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
-
-  if (runsOut === null || Number.isNaN(resetsAt)) {
-    return undefined
-  }
-
-  // Both spans in the whole minutes the bar and the reset show, so the two
-  // add up to the time to the reset.
-  const run = Math.ceil(runsOut / MINUTE_MS)
-  const all = Math.ceil((resetsAt - now) / MINUTE_MS)
-
-  return words.runsOut(formatSpan(run * MINUTE_MS, words), formatSpan((all - run) * MINUTE_MS, words))
-}
-
 export const formatPace = (pace: Pace): string => {
   const points = Math.round(pace.delta)
 
@@ -418,40 +394,70 @@ export const formatSpan = (ms: number, { units }: Words = ENGLISH_WORDS): string
   return hours > 0 ? `${hours}${units.hour} ${two(mins)}${units.minute}` : `${mins}${units.minute}`
 }
 
-// What the pace badge means, for a pointer resting on it: the use against an
-// even spend over the window, and whether it lasts. When it runs out first,
-// the time in the bar says so, and this leaves it to that.
-export const paceTitle = (name: string, limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
-  const pace = windowPace(limit, length, now)
-  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
+// A tooltip: a name, then its facts as a list, a line each.
+export const listed = (name: string, facts: readonly string[]): string => [name, ...facts.map(fact => `• ${fact}`)].join('\n')
 
-  if (limit === null || pace === null || Number.isNaN(resetsAt)) {
-    return undefined
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+
+// What a limit's bar says to a pointer resting anywhere on it: how much is
+// used, how that stands to an even spend, what comes of it at the rate so
+// far, what rate would last, and when the limit resets. The rates are by the
+// hour for a window of hours, by the day for one of days.
+export const limitFacts = (limit: Limit | null, length: number, now: number, words: Words = ENGLISH_WORDS): string[] => {
+  if (limit === null) {
+    return []
+  }
+
+  const shown = Math.round(limit.percentUsed)
+  const facts = [words.used(shown, Math.max(0, 100 - shown))]
+  const pace = windowPace(limit, length, now)
+  const resetsAt = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN
+
+  if (pace === null || Number.isNaN(resetsAt)) {
+    return facts
   }
 
   const points = Math.round(pace.delta)
-  const used = Math.round(limit.percentUsed)
-  const head = points > 0 ? words.ahead(points) : points < 0 ? words.under(-points) : words.even
-  const plan = words.plan(name, Math.round(pace.expected), used)
-  const rate =
-    usedOf(limit) >= 100
-      ? words.usedUp(formatSpan(resetsAt - now, words))
-      : runsOutIn(limit, length, now) === null && pace.expected >= FORECAST_FROM
-        ? words.lasts
-        : null
+  const expected = Math.round(pace.expected)
+  const used = usedOf(limit)
+  const ahead = resetsAt - now
+  const isEarly = pace.expected < FORECAST_FROM
+  const runsOut = runsOutIn(limit, length, now)
 
-  return [head, plan, ...(rate !== null ? [rate] : [])].join('\n')
-}
+  facts.push(points > 0 ? words.ahead(points, expected) : points < 0 ? words.under(-points, expected) : words.even(expected))
 
-// What the time after the badge means, for a pointer resting on it.
-export const leftTitle = (name: string, limit: Limit | null, now: number, words: Words = ENGLISH_WORDS): string | undefined => {
-  const resetsAt = limit?.resetsAt ? Date.parse(limit.resetsAt) : NaN
+  if (used >= 100) {
+    facts.push(words.usedUp)
+  } else {
+    if (runsOut !== null) {
+      // Both spans in the whole minutes the bar and the reset show, so the
+      // two add up to the time to the reset.
+      const run = Math.ceil(runsOut / MINUTE_MS)
+      const all = Math.ceil(ahead / MINUTE_MS)
 
-  if (limit === null || Number.isNaN(resetsAt)) {
-    return undefined
+      facts.push(words.runsOut(formatSpan(run * MINUTE_MS, words), formatReset(new Date(now + runsOut).toISOString()), formatSpan((all - run) * MINUTE_MS, words)))
+    } else {
+      facts.push(isEarly ? words.tooEarly : words.lasts(formatPercent(Math.min(100, forecastOf(pace) ?? 0))))
+    }
+
+    const [unit, rate] = length >= DAY_MS ? [DAY_MS, words.rate.day] : [HOUR_MS, words.rate.hour]
+    const most = ((100 - used) / ahead) * unit
+    const soFar = (used / ((pace.expected / 100) * length)) * unit
+    // The most is rounded down: a limit about to run out would else read the
+    // same rate for both.
+    const said = (percent: number, round: (n: number) => number) => rate(String(percent < 10 ? round(percent * 10) / 10 : round(percent)))
+
+    // Near the reset any rate lasts: more than the whole limit in one unit
+    // is no advice.
+    if (most < 100) {
+      facts.push(isEarly ? words.budget(said(most, Math.floor)) : words.budgetSoFar(said(most, Math.floor), said(soFar, Math.round)))
+    }
   }
 
-  return `${words.left(formatSpan(resetsAt - now, words), formatReset(limit.resetsAt), name)}`
+  facts.push(words.left(formatSpan(ahead, words), formatReset(limit.resetsAt)))
+
+  return facts
 }
 
 export const NO_CACHE: Cache = { read: 0, write: 0, plain: 0 }
@@ -493,14 +499,14 @@ export type ContextFigures = { percent: number | null; fillShare?: number; mark?
 
 export const contextFigures = (contextPercent: number | null, compaction: Compaction | null | undefined, words: Words = ENGLISH_WORDS): ContextFigures => {
   if (!compaction || compaction.window <= 0 || compaction.at <= 0) {
-    return { percent: contextPercent, title: words.context(formatPercent(contextPercent)) }
+    return { percent: contextPercent, title: listed(words.context, contextPercent === null ? [] : [words.contextUsed(formatPercent(contextPercent))]) }
   }
 
   const { tokens, at, window } = compaction
   const ofWindow = (tokens / window) * 100
 
   if (at >= window) {
-    return { percent: ofWindow, title: words.contextOf(formatPercent(ofWindow), formatTokens(tokens), formatTokens(window)) }
+    return { percent: ofWindow, title: listed(words.context, [words.contextOf(formatPercent(ofWindow), formatTokens(tokens), formatTokens(window))]) }
   }
 
   const ofPoint = (tokens / at) * 100
@@ -509,7 +515,11 @@ export const contextFigures = (contextPercent: number | null, compaction: Compac
     percent: ofPoint,
     fillShare: Math.min(1, tokens / window),
     mark: at / window,
-    title: words.contextOfPoint(formatPercent(ofPoint), formatTokens(tokens), formatTokens(at), formatTokens(window), formatPercent(ofWindow)),
+    title: listed(words.context, [
+      words.contextOfPoint(formatPercent(ofPoint), formatTokens(tokens), formatTokens(at)),
+      words.contextLeft(formatTokens(Math.max(0, at - tokens))),
+      words.contextWindow(formatTokens(window), formatPercent(ofWindow)),
+    ]),
   }
 }
 

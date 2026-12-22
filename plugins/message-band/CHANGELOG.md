@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.3.0 - 2026-12-22
+
+### Added
+
+- 👌 sends a short "OK" with two presses: the first asks ("👌 OK?"), the second within three seconds sends it, so a stray press sends nothing. In a language written in Cyrillic it is "Ок". It goes as the messages of the 💬 menu do, into the running turn too, and is not there where the list of quick messages is set empty.
+
 ## 1.2.0 - 2026-12-21
 
 ### Changed
