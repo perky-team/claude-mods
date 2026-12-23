@@ -1,3 +1,4 @@
+import { listed } from './tooltip'
 import type { Cache, Compaction, Limit, Snapshot } from '../types'
 import { ENGLISH_WORDS } from './words'
 import type { Words } from './words'
@@ -394,9 +395,6 @@ export const formatSpan = (ms: number, { units }: Words = ENGLISH_WORDS): string
   return hours > 0 ? `${hours}${units.hour} ${two(mins)}${units.minute}` : `${mins}${units.minute}`
 }
 
-// A tooltip: a name, then its facts as a list, a line each.
-export const listed = (name: string, facts: readonly string[]): string => [name, ...facts.map(fact => `• ${fact}`)].join('\n')
-
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
 
@@ -530,14 +528,15 @@ export const cacheTitle = (last: Cache | null, session: Cache, words: Words = EN
   const whole = cacheShare(session)
 
   if (last === null || share === null) {
-    return words.noCache
+    return listed(words.cacheName, [words.noCache])
   }
 
-  return [
-    words.cache(formatPercent(share), formatTokens(last.read), formatTokens(last.write), formatTokens(last.plain)),
+  return listed(words.cacheName, [
+    words.cache(formatPercent(share)),
+    words.cacheParts(formatTokens(last.read), formatTokens(last.write), formatTokens(last.plain)),
     ...(whole === null ? [] : [words.cacheSession(formatPercent(whole), formatTokens(session.read), formatTokens(cacheTotal(session)))]),
     words.cacheLow,
-  ].join('\n')
+  ])
 }
 
 // The statuses of an agent that is still at work, or about to be.

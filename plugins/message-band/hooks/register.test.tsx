@@ -742,14 +742,22 @@ test('the mark tells in a tooltip what the row is, in the language of the messag
     // Only an interactive picture shows its tooltip.
     expect(isInteractive).toBe(true)
 
-    return /<title>(.*?)<\/title>/.exec(String(source))?.[1]
+    // The list as drawn: a line ends with a run of blanks.
+    return /<title>(.*?)<\/title>/.exec(String(source))?.[1]?.split(' ').map(line => line.replace(/[\u2007\u2800]+$/, '').replaceAll('\u202F', '').replaceAll('\u2011', '-').replaceAll('\u2215', '/').replaceAll('\u00A0', ' '))
   }
 
-  expect(await tip()).toBe('message-band: your last message, drafts and quick messages')
+  // No message yet, so no 📌 in the row, nor in the list.
+  expect(await tip()).toEqual([
+    'message-band: your last message, drafts and quick messages',
+    '• 👌 a short yes to Claude: press it twice',
+    '• 💬 quick messages, sent with one press',
+    '• 📁 sets the text of the prompt box aside, and puts it back',
+  ])
   await $.prompt.submit(sent('почини тест'))
   // The small model names the language and puts the words into it.
   await clock.advance(0)
-  expect(await tip()).toBe(wordsIn('ru').about)
+  const ru = wordsIn('ru')
+  expect(await tip()).toEqual([ru.about, `• 👌 ${ru.ok}`, `• 💬 ${ru.quick}`, `• 📁 ${ru.drafts}`, `• 📌 ${ru.pin}`])
   await ui.unmount()
 })
 

@@ -40,7 +40,6 @@ import {
   forecastOf,
   runsOutIn,
   limitFacts,
-  listed,
   formatSpanHours,
   formatSpanDays,
 } from './format'
@@ -48,6 +47,7 @@ import { BLUE, CONTEXT_WIDTH, HEX_LEVEL, RULE, activitySvg, barsSvg, markSvg } f
 import type { Meter, Note } from './svg'
 import type { Compaction, Shared } from './format'
 import { isTyped, loadSamples, remember } from './samples'
+import { listed } from './tooltip'
 import { learnWords, wordsFor } from './words'
 
 const snapshot = atom({ plugin: 'usage-band', key: 'snapshot' } as const, null)
@@ -430,7 +430,7 @@ export const register: Register = on => {
           return [`${NAMES[i]} · ${name}${i === 0 ? `: ${words.howFull}` : ''}`, ...facts.map(fact => `   ${fact}`)]
         }),
         words.marks,
-        ...notes[0]!.title!.split('\n'),
+        ...notes[0]!.title!.split('\n').map((line, i) => (i === 0 ? line : `   ${line}`)),
         words.signs,
       ]
 

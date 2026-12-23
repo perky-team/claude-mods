@@ -7,6 +7,11 @@ import type { Table } from './speech'
 export type Words = {
   // What the row is, for the tooltip of its mark.
   about: string
+  // What each button of the row does: the app gives a button no tooltip.
+  ok: string
+  quick: string
+  drafts: string
+  pin: string
   saved: string
   lost: (count: number) => string
   notKept: string
@@ -26,6 +31,10 @@ export type Words = {
 // language once, and the words while there is no translation.
 export const ENGLISH = {
   about: 'message-band: your last message, drafts and quick messages',
+  ok: 'a short yes to Claude: press it twice',
+  quick: 'quick messages, sent with one press',
+  drafts: 'sets the text of the prompt box aside, and puts it back',
+  pin: 'your last messages in full',
   saved: 'Saved for later',
   lost: 'attachments that could not be kept: {count}',
   notKept: 'The drafts could not be written to disk: they are kept until this session closes',
@@ -47,6 +56,10 @@ export const wordsOf = (table: Table): Words => {
 
   return {
     about: say('about'),
+    ok: say('ok'),
+    quick: say('quick'),
+    drafts: say('drafts'),
+    pin: say('pin'),
     saved: say('saved'),
     lost: count => say('lost', { count }),
     notKept: say('notKept'),

@@ -2,6 +2,16 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.6.1 - 2026-12-23
+
+### Changed
+
+- The tooltip of the prompt cache is a list of facts, as those of the bars are.
+
+### Fixed
+
+- In the desktop app a line of a tooltip no longer climbs to the one before it at a hyphen, a slash, an ideograph or an emoji.
+
 ## 2.6.0 - 2026-12-22
 
 ### Added

@@ -10,9 +10,11 @@ export type Words = {
   about: string
   service: (ran: string) => string
   agent: (ran: string) => string
-  first: (ran: string) => string
-  left: (ran: string, usual: string, percent: number, left: string) => string
-  over: (ran: string, usual: string, more: string) => string
+  running: (ran: string) => string
+  first: string
+  left: (usual: string, percent: number, left: string) => string
+  over: (usual: string, more: string) => string
+  output: string
   wrong: (why: string) => string
   silent: (span: string) => string
   suspicious: string
@@ -28,17 +30,19 @@ export const ENGLISH = {
   about: 'task-watch: what the background commands and agents are doing now',
   service: 'Service, meant to keep running: up for {ran}',
   agent: 'Agent at work for {ran}',
-  first: 'Running for {ran}; no earlier run on record to compare with',
-  left: 'Running for {ran}; earlier runs took ~{usual} ({percent}% of it), about {left} left',
-  over: 'Running for {ran}; earlier runs took ~{usual}, this one is {more} longer',
+  running: 'Running for {ran}',
+  first: 'No earlier run on record to compare with',
+  left: 'Earlier runs took ~{usual}: {percent}% of it by now, about {left} left',
+  over: 'Earlier runs took ~{usual}: this one is {more} longer',
+  output: 'The end of the output:',
   wrong: 'Looks wrong: {why}',
   silent: 'no new output for {span}',
   suspicious: 'the watcher found it suspicious',
   now: 'Now: {status}',
-  ended: 'Ended well after {ran}',
-  stopped: 'Stopped after {ran}',
-  failed: 'Failed after {ran}',
-  failedWith: 'Failed after {ran} ({detail})',
+  ended: 'Finished without errors, it took {ran}',
+  stopped: 'Stopped, it ran for {ran}',
+  failed: 'Failed, it ran for {ran}',
+  failedWith: 'Failed ({detail}), it ran for {ran}',
 } as const satisfies Table
 
 // The words of a table, English or a translation of it.
@@ -49,9 +53,11 @@ export const wordsOf = (table: Table): Words => {
     about: say('about'),
     service: ran => say('service', { ran }),
     agent: ran => say('agent', { ran }),
-    first: ran => say('first', { ran }),
-    left: (ran, usual, percent, left) => say('left', { ran, usual, percent, left }),
-    over: (ran, usual, more) => say('over', { ran, usual, more }),
+    running: ran => say('running', { ran }),
+    first: say('first'),
+    left: (usual, percent, left) => say('left', { usual, percent, left }),
+    over: (usual, more) => say('over', { usual, more }),
+    output: say('output'),
     wrong: why => say('wrong', { why }),
     silent: span => say('silent', { span }),
     suspicious: say('suspicious'),

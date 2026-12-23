@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { barsSvg, textWidth, tooltip } from './svg'
+import { barsSvg, textWidth } from './svg'
 
 // Where each mark of the picture stands. A change of the look changes the
 // lines below: look at the picture itself, then write the new ones.
@@ -133,39 +133,4 @@ test('a run-out time is red, inside the bar, with no sign; the reset time is not
   expect(time(reset.source).includes('fill="#ef4444"')).toBe(false)
   // Inside the bar: the row keeps its width.
   expect(runOut.width).toBe(reset.width)
-})
-
-test('a list in a tooltip keeps a line for each fact where line breaks become spaces', () => {
-  expect(tooltip('Working')).toBe('Working')
-  expect(tooltip('a b')).toBe('a b')
-
-  const facts = ['Недельный лимит', '• Сброс через 5д 13ч', '• При таком темпе: закончится через 2д 1ч, в 18:58 24.12, за 3д 12ч до сброса']
-  const said = tooltip(facts.join('\n'))
-  const lines = said.split(' ')
-
-  // The only plain spaces are between the facts: the tooltip wraps there alone.
-  expect(said.includes('\n')).toBe(false)
-  expect(lines.map(line => line.replace('\u2800', '').replaceAll('\u00A0', ' ').trimEnd())).toEqual(facts)
-  // The tooltip drops the blanks at its end: a sign that is no space holds them.
-  expect(said.trimEnd()).toBe(said)
-  expect(said.endsWith('\u00A0\u2800')).toBe(true)
-  // Each is wider than half of the tooltip's 800 px, and none than the whole,
-  // by the widths seen in Chrome on Linux: 8.3 px a sign, 3.8 px a space.
-  for (const line of lines) {
-    const blanks = line.split('\u00A0').length - 1
-    const width = (line.length - blanks) * 8.3 + blanks * 3.8
-
-    expect(width).toBeGreaterThan(550)
-    expect(width).toBeLessThan(800)
-  }
-
-  // One too long for the tooltip is cut into lines, each as wide as the others,
-  // so the next fact does not join what is left of it.
-  const long = 'word '.repeat(40).trim()
-  const cut = tooltip(`${long}\nb`).split(' ').map(line => line.replace('\u2800', '').replaceAll('\u00A0', ' ').trimEnd())
-  expect(cut.length).toBeGreaterThan(2)
-  expect(cut.slice(0, -1).join(' ')).toBe(long)
-  expect(cut.at(-1)).toBe('b')
-  // Signs of double width count so.
-  expect(tooltip('周限额\nb').split(' ')[0]!.length).toBeLessThan(tooltip('abc\nb').split(' ')[0]!.length)
 })

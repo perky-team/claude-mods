@@ -38,8 +38,10 @@ export type Words = {
   budgetSoFar: (rate: string, soFar: string) => string
   left: (span: string, at: string) => string
   marks: string
+  cacheName: string
   noCache: string
-  cache: (share: string, read: string, written: string, uncached: string) => string
+  cache: (share: string) => string
+  cacheParts: (read: string, written: string, uncached: string) => string
   cacheSession: (share: string, read: string, total: string) => string
   cacheLow: string
   agents: (count: number) => string
@@ -82,10 +84,12 @@ export const ENGLISH = {
   budgetSoFar: 'To last until the reset: at most {rate}; so far {soFar}',
   left: 'Resets in {span}, at {at}',
   marks: 'On the bar: notches for an even spend by now, a faint run for the forecast, the color for the pace',
-  noCache: 'Prompt cache: no turn has ended yet in this session.',
-  cache: "Prompt cache: {share} of the last turn's input came from the cache ({read} read, {written} written, {uncached} uncached).",
-  cacheSession: 'This session: {share} ({read} of {total} input tokens).',
-  cacheLow: 'Low means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more.',
+  cacheName: 'Prompt cache',
+  noCache: 'No turn has ended yet in this session',
+  cache: 'Last turn: {share} of the input came from the cache',
+  cacheParts: 'Its tokens: {read} read, {written} written, {uncached} uncached',
+  cacheSession: 'This session: {share}, {read} of {total} input tokens',
+  cacheLow: 'A low share means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more',
   agents: 'Agents at work: {count}',
   commands: 'Background commands: {count}',
   howFull: 'how full this conversation is.',
@@ -124,8 +128,10 @@ export const wordsOf = (table: Table): Words => {
     budgetSoFar: (rate, soFar) => say('budgetSoFar', { rate, soFar }),
     left: (span, at) => say('left', { span, at }),
     marks: say('marks'),
+    cacheName: say('cacheName'),
     noCache: say('noCache'),
-    cache: (share, read, written, uncached) => say('cache', { share, read, written, uncached }),
+    cache: share => say('cache', { share }),
+    cacheParts: (read, written, uncached) => say('cacheParts', { read, written, uncached }),
     cacheSession: (share, read, total) => say('cacheSession', { share, read, total }),
     cacheLow: say('cacheLow'),
     agents: count => say('agents', { count }),

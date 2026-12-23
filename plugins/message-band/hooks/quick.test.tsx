@@ -254,7 +254,7 @@ test('the short yes goes with the second press; one alone sends nothing and pass
     expect(await button()).toEqual(['👌', true])
     // Pressed once it asks, on a ground of its own, and passes by itself.
     await ui.press({ key: 'ok' })
-    expect(await button()).toEqual(['👌 Ок?', false])
+    expect(await button()).toEqual(['👌 Ок', false])
     await clock.advance(OK_WAIT_MS)
     expect(await button()).toEqual(['👌', true])
     // So a press after that is a first one again.
@@ -267,7 +267,7 @@ test('the short yes goes with the second press; one alone sends nothing and pass
     // The wait of an earlier press does not end that of a later one.
     await ui.press({ key: 'ok' })
     await clock.advance(200)
-    expect(await button()).toEqual(['👌 Ок?', false])
+    expect(await button()).toEqual(['👌 Ок', false])
     await clock.advance(OK_WAIT_MS)
     await ui.unmount()
   }

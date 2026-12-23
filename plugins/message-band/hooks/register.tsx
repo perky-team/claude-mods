@@ -3,6 +3,7 @@ import type { Register } from 'claude-code'
 
 import { isQueued, pressCompact, restCompact } from './compact'
 import { askText, dayOf, oneLine, whenOf } from './logic'
+import { listed } from './tooltip'
 import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, okGlyph, trayGlyph } from './icons'
 import { closeAny, closePanel, readPanel, togglePanel } from './panel'
 import { buttonLabel, flushQuick, heardQuick, pressOk, quickAnswered, quickCarried, readOk, readQuick, sendQuick, startQuick } from './quick'
@@ -168,8 +169,16 @@ export const register: Register = (on, options) => {
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
-      const { about } = await wordsFor($)
-      const sign = markSvg(about)
+      const said = await wordsFor($)
+      const { about } = said
+      // Of the buttons that are in the row now.
+      const sign = markSvg(
+        listed(about, [
+          ...(items.length > 0 ? [`${okGlyph(null)} ${said.ok}`, `${menuGlyph(false)} ${said.quick}`] : []),
+          `${trayGlyph(0)} ${said.drafts}`,
+          ...(last !== undefined ? [`${PIN_GLYPH} ${said.pin}`] : []),
+        ]),
+      )
 
       mark = <Svg source={sign.source} alt={about} isInteractive width={sign.width} height={sign.height} />
     }

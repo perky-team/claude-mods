@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { AgentInfo } from 'claude-code'
 
-import { barsSvg, lightTwin, textWidth, tooltip } from './svg'
-import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, limitFacts, listed, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
+import { barsSvg, lightTwin, textWidth } from './svg'
+import { ACTIVITY_GLYPH, activityOf, contextFigures, barColor, barRuns, panelPercent, filledCells, formatPace, formatReset, toSnapshot, paceColor, windowElapsed, formatLeftDays, formatLeftHours, live, windowPace, limitFacts, formatSpan, cacheShare, cacheTitle, formatTokens, countActive, formatAgents, formatCommands, isTimer, endedTasks, fillColor, forecastOf, runsOutIn, usedOf, formatSpanHours, formatSpanDays, FIVE_HOURS_MS, WEEK_MS, cacheColor, readShared, withShared, ageLine } from './format'
+import { listed } from './tooltip'
 import { ENGLISH, ENGLISH_WORDS, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 
@@ -53,7 +54,7 @@ const russian = wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, te
 // drawn ones hold unbreakable spaces and a blank run in place of a line break.
 const readable = (source: unknown): string =>
   String(source).replace(/<title>([^<]*)<\/title>/g, (whole, said: string) =>
-    said.includes('\u00A0') ? `<title>${said.replace(/\u00A0* /g, '\n').replace(/\u00A0*\u2800?$/, '').replaceAll('\u00A0', ' ')}</title>` : whole,
+    said.includes('\u2007') ? `<title>${said.replace(/\u2007* /g, '\n').replace(/\u2007*\u2800?$/, '').replaceAll('\u202F', '').replaceAll('\u2011', '-').replaceAll('\u2215', '/').replaceAll('\u00A0', ' ')}</title>` : whole,
   )
 
 test('a reset is written as local hours:minutes day.month', async () => {
@@ -1016,14 +1017,14 @@ test('the prompt cache share of the last turn, with the session in its tooltip',
   const picture = readable((await desktop.findAll({ type: 'Svg' })).at(-1)?.props.source)
   expect(picture.includes('<ellipse')).toBe(true)
   expect(picture.includes('fill="#ef4444">0%<')).toBe(true)
-  expect(picture.includes('This session: 48% (188K of 392K input tokens).')).toBe(true)
+  expect(picture.includes('• This session: 48%, 188K of 392K input tokens')).toBe(true)
   await desktop.unmount()
 
   expect(cacheShare(null)).toBe(null)
   expect(cacheShare({ read: 0, write: 0, plain: 0 })).toBe(null)
   expect(formatTokens(950)).toBe('950')
   expect(formatTokens(2100000)).toBe('2.1M')
-  expect(cacheTitle(null, { read: 0, write: 0, plain: 0 })).toBe('Prompt cache: no turn has ended yet in this session.')
+  expect(cacheTitle(null, { read: 0, write: 0, plain: 0 })).toBe('Prompt cache\n• No turn has ended yet in this session')
 })
 
 test('a stale limit says its age once, in a line of its own', async ($, on) => {
@@ -1172,9 +1173,11 @@ test('the prompt cache figure: its thresholds, and the session line of its toolt
   expect(cacheColor(50)).toBe('warning')
   expect(cacheColor(49.9)).toBe('error')
   expect(cacheTitle({ read: 90_000, write: 5_000, plain: 5_000 }, { read: 150_000, write: 40_000, plain: 10_000 })).toBe(
-    "Prompt cache: 90% of the last turn's input came from the cache (90K read, 5K written, 5K uncached).\n" +
-      'This session: 75% (150K of 200K input tokens).\n' +
-      'Low means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more.',
+    'Prompt cache\n' +
+      '• Last turn: 90% of the input came from the cache\n' +
+      '• Its tokens: 90K read, 5K written, 5K uncached\n' +
+      '• This session: 75%, 150K of 200K input tokens\n' +
+      '• A low share means the cache lapsed (idle over 5 minutes, the model switched): the turn cost more',
   )
 })
 
