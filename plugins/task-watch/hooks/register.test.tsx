@@ -338,16 +338,18 @@ test('the facts, the stall rule and the wake-up text', async () => {
   // The tooltip puts the row's figures in words.
   const work = { ...facts().watched, startedAt: START, usualMs: 27 * MINUTE, status: '3 of 8 suites passed' }
   expect(explain(work, START + 11 * MINUTE)).toEqual([
-    'Running for 11m; earlier runs took ~27m (41% of it), about 16m left',
+    'Running for 11m',
+    'Earlier runs took ~27m: 41% of it by now, about 16m left',
     'Now: 3 of 8 suites passed',
   ])
-  expect(explain({ ...work, warn: '⏸ 11m 0s' }, START + 30 * MINUTE).slice(0, 2)).toEqual([
-    'Running for 30m; earlier runs took ~27m, this one is 3m longer',
+  expect(explain({ ...work, warn: '⏸ 11m 0s' }, START + 30 * MINUTE).slice(0, 3)).toEqual([
+    'Running for 30m',
+    'Earlier runs took ~27m: this one is 3m longer',
     'Looks wrong: no new output for 11m 0s',
   ])
-  expect(explain({ ...work, usualMs: null, status: '' }, START + 4 * MINUTE)).toEqual(['Running for 4m; no earlier run on record to compare with'])
+  expect(explain({ ...work, usualMs: null, status: '' }, START + 4 * MINUTE)).toEqual(['Running for 4m', 'No earlier run on record to compare with'])
   expect(explain({ ...work, command: 'npx vite', status: '' }, START + 80 * MINUTE)).toEqual(['Service, meant to keep running: up for 1h 20m'])
-  expect(endedRowOf({ id: 'x', name: 'e2e', ranMs: 26 * MINUTE, ok: false, stopped: false, detail: 'exit 1', at: START }).tip).toBe('Failed after 26m (exit 1)')
+  expect(endedRowOf({ id: 'x', name: 'e2e', ranMs: 26 * MINUTE, ok: false, stopped: false, detail: 'exit 1', at: START }).tip).toBe('e2e\n• Failed (exit 1), it ran for 26m')
 })
 
 test('a background command is followed from its start to its end', async ($, on) => {
@@ -465,7 +467,17 @@ test('a background command is followed from its start to its end', async ($, on)
   const desktop = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const picture = String((await desktop.findAll({ type: 'Svg' }))[1]?.props.source)
   // The tooltip says what the figures mean, then the command and its output.
-  expect(picture.includes(`<title>${wordsIn('ru').left('5m', '15m', 33, '10m')}\n${wordsIn('ru').now('Compiling')}\n$ npm run build\nwebpack: 60% building</title>`)).toBe(true)
+  const ru = wordsIn('ru')
+  const said = /<title>(.*?)<\/title>/.exec(picture)?.[1]
+  expect(said?.split(' ').map(line => line.replace(/[\u2007\u2800]+$/, '').replaceAll('\u202F', '').replaceAll('\u2011', '-').replaceAll('\u2215', '/').replaceAll('\u00A0', ' '))).toEqual([
+    'Build the app',
+    `• ${ru.running('5m')}`,
+    `• ${ru.left('15m', 33, '10m')}`,
+    `• ${ru.now('Compiling')}`,
+    '• $ npm run build',
+    `• ${ru.output}`,
+    'webpack: 60% building',
+  ])
   expect(picture.includes('>33%</text>')).toBe(true)
   expect((await desktop.find({ type: 'Text', text: /Build the app/ }))?.text).toBe('Build the app · 5m / ~15m · ⏳\uFE0E10m · Compiling')
   await desktop.unmount()
@@ -1085,7 +1097,7 @@ test('notices: the exit code is the summary\'s last, and joined notices each end
   const row = endedRowOf({ id: 'x', name: 'Job', ranMs: 5 * MINUTE, ok: false, stopped: false, detail: 'failed', at: START })
 
   expect(row.time).toBe('5m')
-  expect(row.tip).toBe('Failed after 5m (failed)')
+  expect(row.tip).toBe(`${row.name}\n• Failed (failed), it ran for 5m`)
   expect(outcomeOf('failed', null)).toEqual({ ok: false, stopped: false, detail: 'failed' })
 })
 
@@ -1253,7 +1265,13 @@ test('the colors of an output, a command and a status do not take the row away',
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const picture = String((await ui.findAll({ type: 'Svg' }))[1]?.props.source)
 
-  expect(picture).toContain("$ printf 'red'\nok one\n70%</title>")
+  // Each line of the tooltip by itself, whatever the output holds.
+  expect(/<title>(.*?)<\/title>/.exec(picture)?.[1]?.split(' ').map(line => line.replace(/[\u2007\u2800]+$/, '').replaceAll('\u202F', '').replaceAll('\u2011', '-').replaceAll('\u2215', '/').replaceAll('\u00A0', ' ')).slice(-4)).toEqual([
+    "• $ printf 'red'",
+    `• ${ENGLISH_WORDS.output}`,
+    'ok one',
+    '70%',
+  ])
   await ui.unmount()
 })
 
@@ -1336,8 +1354,8 @@ test('the tooltips are whole in every language', () => {
 
     const end = { id: 'a', name: 'n', ranMs: MINUTE, at: START }
 
-    expect(endedRowOf({ ...end, ok: true, stopped: false, detail: '' }, words).tip).toBe(words.ended('1m'))
-    expect(endedRowOf({ ...end, ok: false, stopped: true, detail: '' }, words).tip).toBe(words.stopped('1m'))
+    expect(endedRowOf({ ...end, ok: true, stopped: false, detail: '' }, words).tip).toContain(`\n• ${words.ended('1m')}`)
+    expect(endedRowOf({ ...end, ok: false, stopped: true, detail: '' }, words).tip).toContain(`\n• ${words.stopped('1m')}`)
     expect(endedRowOf({ ...end, ok: false, stopped: false, detail: 'exit 2' }, words).tip).toContain('(exit 2)')
     expect(endedRowOf({ ...end, ok: false, stopped: false, detail: '' }, words).tip).not.toContain('(')
   }

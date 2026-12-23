@@ -4,6 +4,7 @@
 import type { Ended, Watched } from '../types'
 import { formatShort, isService, nameOf, plain, progressOf } from './logic'
 import type { Progress } from './logic'
+import { listed, tooltip } from './tooltip'
 import { ENGLISH_WORDS } from './words'
 import type { Words } from './words'
 
@@ -41,8 +42,8 @@ export type Row = {
   status: string
   // Why it looks wrong; empty when it does not.
   warn: string
-  // What the pointer's tooltip says: the figures in words, the command and
-  // the end of its output.
+  // What the pointer's tooltip says: the name, then a list of the figures in
+  // words, the command and the end of its output.
   tip: string
 }
 
@@ -61,15 +62,16 @@ export const explain = (work: Watched, now: number, words: Words = ENGLISH_WORDS
   } else if (work.kind === 'agent') {
     lines.push(words.agent(running))
   } else if (!work.usualMs) {
-    lines.push(words.first(running))
+    lines.push(words.running(running), words.first)
   } else {
     const usual = formatShort(work.usualMs)
     const progress = progressOf(elapsed, work.usualMs)!
 
     lines.push(
+      words.running(running),
       progress.over
-        ? words.over(running, usual, formatShort(elapsed - work.usualMs))
-        : words.left(running, usual, progress.percent, formatShort(work.usualMs - elapsed)),
+        ? words.over(usual, formatShort(elapsed - work.usualMs))
+        : words.left(usual, progress.percent, formatShort(work.usualMs - elapsed)),
     )
   }
 
@@ -103,7 +105,7 @@ export const rowOf = (work: Watched, now: number, words: Words = ENGLISH_WORDS):
     status: work.status && work.status !== name ? work.status : '',
     // A warning with no reason is the mark alone.
     warn: work.warn === WARN_ONLY ? '' : (work.warn ?? ''),
-    tip: [...explain(work, now, words), head, work.tail ?? ''].filter(Boolean).join('\n'),
+    tip: [listed(name, [...explain(work, now, words), head, work.tail ? words.output : ''].filter(Boolean)), work.tail ?? ''].filter(Boolean).join('\n'),
   }
 }
 
@@ -120,11 +122,7 @@ export const endedRowOf = (work: Ended, words: Words = ENGLISH_WORDS): Row => {
     time: work.detail.startsWith('exit ') ? `${ran} · ${work.detail}` : ran,
     status: '',
     warn: '',
-    tip: work.ok
-      ? words.ended(ran)
-      : work.stopped
-        ? words.stopped(ran)
-        : words.failed(ran, work.detail),
+    tip: listed(work.name, [work.ok ? words.ended(ran) : work.stopped ? words.stopped(ran) : words.failed(ran, work.detail)]),
   }
 }
 
@@ -242,7 +240,7 @@ export const rowSvg = (row: Row): { source: string; width: number; height: numbe
   }
 
   // The tooltip covers the whole picture, its gaps too.
-  const tip = row.tip ? `<title>${escape(row.tip)}</title><rect width="${width}" height="${HEIGHT}" fill="#000" fill-opacity="0"/>` : ''
+  const tip = row.tip ? `<title>${escape(tooltip(row.tip))}</title><rect width="${width}" height="${HEIGHT}" fill="#000" fill-opacity="0"/>` : ''
   width = Math.ceil(width + 1)
 
   return {

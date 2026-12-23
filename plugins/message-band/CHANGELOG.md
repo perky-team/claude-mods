@@ -2,6 +2,16 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.4.0 - 2026-12-23
+
+### Added
+
+- The tooltip of the envelope lists what each button of the row does, as the desktop app gives buttons no tooltips of their own.
+
+### Changed
+
+- 👌 pressed once shows "👌 OK", with no question mark: the word the second press sends.
+
 ## 1.3.1 - 2026-12-22
 
 ### Changed

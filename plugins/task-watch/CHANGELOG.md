@@ -2,6 +2,17 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.10.0 - 2026-12-23
+
+### Changed
+
+- The tooltip of a row is a list: the name, then the time, earlier runs, what it does now, the command and the end of the output.
+
+### Fixed
+
+- The words for ended work read the same in every language: "Ended well after 5m" could come out as "ended much later than 5m".
+- In the desktop app each fact of the tooltip and each line of the output stands on a line of its own. The app turns line breaks in a picture's tooltip into spaces, so all of it ran together.
+
 ## 1.9.0 - 2026-12-21
 
 ### Changed
