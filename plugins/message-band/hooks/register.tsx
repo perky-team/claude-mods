@@ -10,6 +10,8 @@ import { buttonLabel, flushQuick, heardQuick, pressOk, quickAnswered, quickCarri
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, draftOf, loadDrafts, pressStash, readDrafts, readNotice, restore, stashSent, wipe } from './stash'
 import { isTyped } from './samples'
+import { everyIn } from './naming'
+import { nameAnswered, nameSaid, nameWithMessage } from './title'
 import { wordsFor } from './words'
 import { readCode } from './speech'
 
@@ -31,6 +33,7 @@ const DAY_CHECK_MS = 10 * 60 * 1000
 
 export const register: Register = (on, options) => {
   let checking: { cancel: () => void } | undefined
+  const every = everyIn(options?.nameEvery)
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
@@ -111,9 +114,18 @@ export const register: Register = (on, options) => {
     // Another mod or a settings hook kept it from Claude.
     if (result.drop !== undefined) {
       await takeBack?.()
+    } else if (text && every > 0) {
+      await nameSaid($, text)
     }
 
     return result
+  })
+
+  // The session's name follows the conversation.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const result = await next(e)
+
+    return every > 0 ? nameWithMessage($, e.session_title, result) : result
   })
 
   on('turn.start', async ($, e, next) => {
@@ -140,6 +152,10 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined) {
       await update($, inTurn, () => false)
       await flushQuick($, e.isAborted)
+
+      if (e.reason === 'answer' && every > 0) {
+        await nameAnswered($, result.text, every)
+      }
     }
 
     return result

@@ -23,6 +23,9 @@ Terminal:
   - pictures are kept along with the text
   - drafts outlive a restart and `/clear`
 - 📌 your last message and when you sent it; a click opens it whole, with the two before it
+- the session's name follows the topic: every three messages Haiku looks whether it still fits, and a new one shows with your next message
+  - a name you gave the session yourself stays
+  - the `nameEvery` option sets how often to look; 0 turns it off
 - in a terminal, reach the buttons with Ctrl+X, then Tab, the arrows and Enter
 
 ## usage-band

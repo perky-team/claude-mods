@@ -1,7 +1,7 @@
 {
   "name": "message-band",
-  "version": "1.4.0",
-  "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, and a menu of quick messages and commands in your language",
+  "version": "1.5.0",
+  "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, a menu of quick messages and commands in your language, and a session name that follows the topic",
   "author": { "name": "perky-team" },
   "license": "MIT",
   "repository": "https://github.com/perky-team/claude-mods",
@@ -12,6 +12,14 @@
       "title": "Quick messages",
       "description": "The buttons of the 💬 menu, each as name = message, with a semicolon between them: 📊 Status = Brief status; Compact = /compact. An emoji before the name is its icon. A message is put into the language you write in and may stand without a name; a slash command runs as typed",
       "default": "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
+    },
+    "nameEvery": {
+      "type": "number",
+      "title": "Check the session's name every … messages",
+      "description": "After how many of your messages a small model looks whether the session's name still fits the topic, and gives a new one when it does not. 0 leaves the name alone. A name you gave yourself stays",
+      "default": 3,
+      "min": 0,
+      "max": 50
     }
   }
 }
