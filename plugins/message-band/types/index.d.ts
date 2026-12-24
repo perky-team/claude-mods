@@ -31,8 +31,28 @@ export type QuickItem = { label: string; text: string; icon?: string }
 // drafts, the menu of quick messages, or nothing.
 export type Panel = '' | 'message' | 'drafts' | 'menu'
 
+// One exchange: what the person wrote and how the answer to it began.
+export type Exchange = { said: string; answered: string }
+
+// What is known of the session's name.
+export type Naming = {
+  // The session this is of: /clear starts another one.
+  session: string
+  recent: Exchange[]
+  // Messages since the name was last checked.
+  since: number
+  // The name the session bears, as the engine last told it.
+  current: string | null
+  // A new name that waits for the next message, the one moment a mod may give it.
+  proposed: string | null
+  // The name this mod gave last.
+  given: string | null
+  // The person named the session: hands off.
+  isTheirs: boolean
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; okArmed: boolean; quick: QuickItem[]; samples: string[]; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
+    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; okArmed: boolean; quick: QuickItem[]; samples: string[]; naming: Naming | null; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
   }
 }

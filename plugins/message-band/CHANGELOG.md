@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.5.0 - 2026-12-24
+
+### Added
+
+- The session's name follows the topic: every three messages a small model (Haiku) looks whether the name still fits, and gives a new one when the topic has changed. It shows with your next message. A name you gave the session yourself stays. The `nameEvery` option sets how often to look; 0 turns it off.
+
 ## 1.4.0 - 2026-12-23
 
 ### Added
