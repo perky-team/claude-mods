@@ -260,14 +260,13 @@ test('the answer does not wait for the small model, and a name that comes late g
   expect(await say($, clock, 'e', 'Old')).toBe('New topic')
 })
 
-test('a draft set aside and a message a hook refused do not count', async ($, on) => {
+test('a message a hook refused does not count', async ($, on) => {
   const clock = mock.clock(on, { now: 1000 })
   const state = session(on)
 
   await start($)
   await say($, clock, 'a', 'Old')
   await say($, clock, 'b', 'Old')
-  await say($, clock, 'for later \\', 'Old')
   state.drop = 'a hook said no'
   await say($, clock, 'refused', 'Old')
   state.drop = undefined

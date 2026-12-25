@@ -1,6 +1,6 @@
 // Drafts set aside for later: taken out of the prompt box, put back into it.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, PromptFilled, PromptMedia, PromptSubmitAttachment } from 'claude-code'
+import type { EngineInterface, PromptFilled } from 'claude-code'
 
 import type { Draft } from '../types'
 import { oneLine } from './logic'
@@ -19,27 +19,8 @@ const NOTICE_MS = 4000
 // A picture of a draft is of no use after this long.
 const FILES_KEPT_MS = 90 * 24 * 60 * 60 * 1000
 
-// What the app puts around a message is written anew when it is sent again.
-// Named one by one: any other tag is the person's own code.
-const WRAPPER = /<(system-reminder|artifact-view-context|recent-project-folders|ide_[a-z_]+)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/g
-const unwrapped = (text: string): string => text.replace(WRAPPER, '').trim()
-
-// A message that ends in a backslash is a draft to set aside; null for any
-// other. A path or a pair of them (`C:\work\`, `\\`) ends in one of its own.
-export const draftOf = (sent: string): string | null => {
-  const text = unwrapped(sent)
-
-  if (!text.endsWith('\\')) {
-    return null
-  }
-
-  const body = text.slice(0, -1)
-
-  return /\\\S*$/.test(body) ? null : body.trimEnd()
-}
-
-// What goes back into the box: it takes text alone, so a picture comes back as
-// the path of its file, which Claude can open.
+// What goes back into the box: it takes text alone, so a picture an earlier
+// version kept comes back as the path of its file, which Claude can open.
 export const textOf = (draft: Draft): string => [draft.text, ...draft.files].filter(Boolean).join('\n')
 
 // A draft in the list is one button, which puts it back. A button does not cut
@@ -72,7 +53,7 @@ async function change($: EngineInterface, next: (held: Draft[]) => Draft[]): Pro
 
     return true
   } catch {
-    // A failure here must not send the draft to Claude, nor drop it.
+    // A failure here must not drop the draft.
     $.ui.toast((await wordsFor($)).notKept)
 
     return false
@@ -131,7 +112,7 @@ export async function loadDrafts($: EngineInterface) {
   }
 
   await update($, notice, () => '')
-  // No folder until a first picture is kept.
+  // No folder where an earlier version kept no picture.
   await sweep($).catch(() => undefined)
 }
 
@@ -149,80 +130,13 @@ export async function carryDrafts($: EngineInterface, held: readonly Draft[], fr
   }
 }
 
-async function add($: EngineInterface, text: string, files: string[] = []): Promise<string> {
+async function add($: EngineInterface, text: string): Promise<string> {
   const id = crypto.randomUUID()
   const at = await $.clock.now()
 
-  await change($, held => [...held, { id, text, at, files }])
+  await change($, held => [...held, { id, text, at, files: [] }])
 
   return id
-}
-
-// An attachment, which the engine hands over in parts, and the ending its file has.
-export async function wholeOf(readPart: (offset: number) => Promise<PromptMedia>): Promise<{ base64: string; ending: string }> {
-  let base64 = ''
-  let mediaType = ''
-  let offset: number | undefined = 0
-
-  while (offset !== undefined) {
-    const part: PromptMedia = await readPart(offset)
-
-    if (part.base64 === undefined) {
-      throw new Error(part.deny ?? part.unreadable)
-    }
-
-    base64 += part.base64
-    mediaType = part.mediaType
-    offset = part.next
-  }
-
-  const kind = /\/([a-z0-9]+)/i.exec(mediaType)?.[1] ?? 'bin'
-
-  return { base64, ending: { jpeg: 'jpg', plain: 'txt' }[kind] ?? kind }
-}
-
-// The pictures of a message, written to files; `lost` counts the ones that
-// could not be read.
-async function keepFiles($: EngineInterface, attachments: readonly PromptSubmitAttachment[]): Promise<{ files: string[]; lost: number }> {
-  const files: string[] = []
-  let lost = 0
-
-  for (const item of attachments) {
-    try {
-      const { base64, ending } = await wholeOf(offset => $.prompt.media({ id: item.id ?? '', offset }))
-      const path = `${await folderOf($)}/${crypto.randomUUID()}.${ending}`
-
-      await $.fs.write(path, { base64 })
-      files.push(path)
-    } catch {
-      lost += 1
-    }
-  }
-
-  return { files, lost }
-}
-
-// Sets a sent message aside; the line to show in its place.
-export async function stashSent($: EngineInterface, text: string, attachments: readonly PromptSubmitAttachment[]): Promise<string> {
-  // A draft is the person's own words too.
-  await remember($, text)
-  $.clock.after(0, () => learnQuick($))
-
-  const words = await wordsFor($)
-  const { files, lost } = await keepFiles($, attachments)
-  const line = [oneLine(text, 80), files.length > 0 ? `🖼 ${files.length}` : '', lost > 0 ? `(${words.lost(lost)})` : ''].filter(Boolean).join(' ')
-
-  if (text === '' && files.length === 0) {
-    return line
-  }
-
-  await add($, text, files)
-
-  const said = `${words.saved}: ${line}`
-
-  await tell($, said)
-
-  return said
 }
 
 // Which draft goes once the box was asked to take a text: the one put back;
@@ -280,16 +194,6 @@ export async function restore($: EngineInterface, id?: string) {
   await alone(() => putBack($, id))
 }
 
-// The terminal puts a dropped message back into the box: a draft set aside is
-// taken out of it again. Anything else that stands there is the person's.
-export async function wipe($: EngineInterface, sent: string) {
-  const { text } = await $.prompt.read()
-
-  if (text.trim() !== '' && text.trim() === sent.trim()) {
-    await $.prompt.fill({ text: '', mode: 'replace' })
-  }
-}
-
 // The button: sets aside what is in the box; with an empty one, puts the draft
 // back, or opens the list of several.
 export async function pressStash($: EngineInterface) {
@@ -312,6 +216,7 @@ async function actOnPress($: EngineInterface) {
       return
     }
 
+    // A draft is the person's own words too.
     await remember($, text)
     $.clock.after(0, () => learnQuick($))
     await tell($, `${(await wordsFor($)).saved}: ${oneLine(text, 80)}`)

@@ -1,10 +1,11 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 
 import { ENGLISH, wordsOf } from './words'
 import { NAME_SYSTEM } from './speech'
 import type { Draft } from '../types'
-import { draftLabel, draftOf, goneAfter, textOf, wholeOf } from './stash'
+import { draftLabel, goneAfter, textOf } from './stash'
 import { askText, byteLength, noteOf, oneLine, plain, readBack, readLine, whenOf } from './logic'
 
 const BAND = {
@@ -92,27 +93,8 @@ test('the time today, the day before that', () => {
   expect(whenOf(new Date(2026, 11, 15, 14, 32).getTime(), NOW, 'xx-1')).toMatch(/15.*14:32/)
 })
 
-test('a message that ends in one backslash is a draft', () => {
-  expect(draftOf('почини загрузку \\')).toBe('почини загрузку')
-  expect(draftOf('почини загрузку\\')).toBe('почини загрузку')
-  expect(draftOf('две\nстроки\n\\')).toBe('две\nстроки')
-  expect(draftOf('\\')).toBe('')
-  expect(draftOf('<system-reminder>x</system-reminder>\nтекст \\')).toBe('текст')
-  expect(draftOf('<pasted_content id="1">log</pasted_content id="1"> \\')).toBe('<pasted_content id="1">log</pasted_content id="1">')
-})
-
-test('code of the person\'s in a draft stays, its custom elements too', () => {
-  expect(draftOf('почини <el-button type="x">Да</el-button> \\')).toBe('почини <el-button type="x">Да</el-button>')
-})
-
 test('a cut line does not end in half a sign', () => {
   expect(/\p{Surrogate}/u.test(oneLine(`${'а'.repeat(298)}😀😀`))).toBe(false)
-})
-
-test('any other message goes to Claude', () => {
-  for (const text of ['почини \\ загрузку', 'a\\\nb', 'открой C:\\work\\', 'x \\\\', 'обычное', '']) {
-    expect(draftOf(text)).toBe(null)
-  }
 })
 
 test('a picture comes back as the path of its file', () => {
@@ -216,11 +198,6 @@ const engine = (on: On, speaks?: 'ru') => {
     return { value: { size: 1, mtimeMs: Number(/(\d+)\.png$/.exec(e.path)?.[1]) } } as never
   })
   on('fs.list', () => ({ value: [...held.files.keys()].map(path => ({ name: path.split('/').at(-1) })) }) as never)
-  on('fs.write', (_, e) => {
-    held.files.set(e.path, (e as { base64?: string }).base64 ?? '')
-
-    return { value: undefined } as never
-  })
   on('fs.remove', (_, e) => {
     held.files.delete(e.path)
 
@@ -282,6 +259,15 @@ const engine = (on: On, speaks?: 'ru') => {
 
 const sent = (text: string, attachments?: object[]) => ({ text, wait: false, origin: { kind: 'composer' }, ...(attachments ? { attachments } : {}) }) as never
 const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
+
+// The person types a text and presses 📁.
+const setAside = async ($: Engine, held: { box: string }, text: string) => {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  held.box = text
+  await ui.press({ key: 'stash' })
+  await ui.unmount()
+}
 
 test('the button: sets aside, puts back, lists several, keeps what it cannot place', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
@@ -353,9 +339,38 @@ test('the button: sets aside, puts back, lists several, keeps what it cannot pla
   void clock
 })
 
-// The bytes of a picture are the engine's own to read, and no test stands in
-// for it: here one that cannot be read is told of, and the text is kept.
-test('the backslash: nothing reaches Claude, a backslash alone puts it back', async ($, on) => {
+test('a message that ends in a backslash goes to Claude as any other, and sets nothing aside', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const held = engine(on)
+
+  held.store.set('drafts/s1', [{ id: 'd', text: 'на потом', at: 1, files: [] }])
+  await $.session.start(START)
+
+  const texts = ['почини загрузку \\', 'открой C:\\work\\', 'две\nстроки\n\\', '\\']
+
+  for (const text of texts) {
+    expect((await $.prompt.submit(sent(text))).drop).toBeUndefined()
+  }
+
+  for (const kind of ['bridge', 'sdk']) {
+    await $.prompt.submit({ text: 'y \\', wait: false, origin: { kind } } as never)
+  }
+
+  expect((await $.prompt.submit(sent('что тут \\', [{ type: 'image', id: 'i' }]))).drop).toBeUndefined()
+  held.box = 'печатаю'
+  await clock.advance(1000)
+  expect(held.entered).toEqual([...texts, 'y \\', 'y \\', 'что тут \\'])
+  // The box is the person's, and the draft waits for the button.
+  expect(held.box).toBe('печатаю')
+  expect((held.store.get('drafts/s1') as Draft[]).map(draft => draft.text)).toEqual(['на потом'])
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  expect((await ui.find({ type: 'Text', text: /что тут/ }))?.text).toBe('15:00 · 🖼 что тут \\')
+  await ui.unmount()
+})
+
+test('a draft set aside is told of for a moment, then the last message stands again', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   const held = engine(on, 'ru')
 
@@ -363,26 +378,15 @@ test('the backslash: nothing reaches Claude, a backslash alone puts it back', as
   // The words are put into the language of the messages.
   await clock.advance(0)
   await $.prompt.submit(sent('настоящее'))
-
-  const dropped = await $.prompt.submit(sent('что тут \\', [{ type: 'image', id: 'gone' }]))
-
-  expect(dropped.drop).toBe(`${wordsIn('ru').saved}: что тут (${wordsIn('ru').lost(1)})`)
+  await setAside($, held, 'на потом')
   expect(held.entered).toEqual(['настоящее'])
 
-  // The row says so for a moment, then names the last message that was sent.
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect((await ui.find({ type: 'Text', text: /Saved for later/ }))?.text).toBe(`✓ ${wordsIn('ru').saved}: что тут (${wordsIn('ru').lost(1)})`)
-  expect(await ui.find({ type: 'Text', text: /настоящее/ })).toBe(undefined as never)
+  expect((await ui.find({ type: 'Text', text: /Saved for later/ }))?.text).toBe(`✓ ${wordsIn('ru').saved}: на потом`)
+  expect(await ui.find({ type: 'Text', text: /настоящее/ })).toBeUndefined()
   await clock.advance(4100)
-
   expect((await ui.find({ type: 'Text', text: /настоящее/ }))?.text).toBe('15:00 · настоящее')
-
-  expect((await $.prompt.submit(sent('\\'))).drop).toBe('📁')
-  await clock.advance(500)
-  expect(held.box).toBe('что тут')
-  expect((await $.prompt.submit(sent('\\'))).drop).toBe('📁 0')
-  expect(held.entered).toEqual(['настоящее'])
   await ui.unmount()
 })
 
@@ -417,7 +421,8 @@ test('a store that takes nothing: the draft is kept for the session, and does no
   // The words are put into the language of the messages.
   await clock.advance(0)
   held.full = true
-  expect((await $.prompt.submit(sent('важное \\'))).drop).toBe(`${wordsIn('ru').saved}: важное`)
+  await setAside($, held, 'важное')
+  expect(held.box).toBe('')
   expect(held.entered).toEqual([])
   expect(held.toasts.length).toBe(1)
 
@@ -434,19 +439,9 @@ test('a draft set aside just after a /clear is not lost to the ones carried over
   held.store.set('drafts/s1', [{ id: 'd', text: 'старый', at: 1, files: [] }])
   await $.session.start(START)
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
-  await $.prompt.submit(sent('новый \\'))
+  await setAside($, held, 'новый')
   await clock.advance(1500)
   expect((held.store.get('drafts/s2') as { text: string }[]).map(draft => draft.text)).toEqual(['старый', 'новый'])
-})
-
-test('a picture alone is told of in the language of the session', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  engine(on, 'ru')
-  await $.session.start(START)
-  // The words are put into the language of the messages.
-  await clock.advance(0)
-  await $.prompt.submit(sent('почини'))
-  expect((await $.prompt.submit(sent('ok \\'))).drop).toBe(`${wordsIn('ru').saved}: ok`)
 })
 
 test('two presses at once put back one draft, once', async ($, on) => {
@@ -520,7 +515,7 @@ test('a store that cannot be read does not take the drafts of the session away',
   const held = engine(on)
 
   await $.session.start(START)
-  await $.prompt.submit(sent('важное \\'))
+  await setAside($, held, 'важное')
   held.unreadable = true
   await $.session.start(START)
 
@@ -546,28 +541,6 @@ test('a draft put back just after a /clear does not come back', async ($, on) =>
   expect((await ui.find({ key: 'stash' }))?.text).toBe('📁')
   expect(held.store.has('drafts/s1')).toBe(false)
   await ui.unmount()
-})
-
-test('only the person\'s own words are a draft: a command, another mod and an event pass', async ($, on) => {
-  mock.clock(on, { now: NOW })
-
-  const held = engine(on)
-
-  await $.session.start(START)
-
-  for (const more of [{ command: 'review' }, { isMeta: true }, { origin: { kind: 'plugin', name: 'other' } }, { origin: { kind: 'task-notification' } }]) {
-    await $.prompt.submit({ text: 'x \\', wait: false, origin: { kind: 'composer' }, ...more } as never)
-  }
-
-  expect(held.entered.length).toBe(4)
-  expect(held.store.has('drafts/s1')).toBe(false)
-
-  for (const kind of ['bridge', 'sdk']) {
-    await $.prompt.submit({ text: 'y \\', wait: false, origin: { kind } } as never)
-  }
-
-  expect(held.entered.length).toBe(4)
-  expect((held.store.get('drafts/s1') as unknown[]).length).toBe(2)
 })
 
 test('a survey takes the row; a /clear takes the last message and leaves the buttons', async ($, on) => {
@@ -610,19 +583,6 @@ test('the time of yesterday\'s message gains its date with no message sent', asy
 test('the summary of a compacted conversation is no message', () => {
   expect(readLine(said('This session is being continued', NOW))).not.toBe(null)
   expect(readLine(said('This session is being continued', NOW, { isCompactSummary: true }))).toBe(null)
-})
-
-test('a picture alone that cannot be read is not set aside as an empty draft', async ($, on) => {
-  mock.clock(on, { now: NOW })
-
-  const held = engine(on)
-
-  await $.session.start(START)
-  held.store.set('drafts/s1', [])
-  expect((await $.prompt.submit(sent('\\', [{ type: 'image', id: 'gone' }]))).drop).toBe('(attachments that could not be kept: 1)')
-  expect(held.box).toBe('')
-  expect(held.store.get('drafts/s1')).toEqual([])
-  expect(held.entered).toEqual([])
 })
 
 test('a new message closes the open row', async ($, on) => {
@@ -672,13 +632,13 @@ test('a start again: the list is closed; the last message stays, unless it is an
 test('two notices in a row: the second has its own four seconds', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
 
-  engine(on, 'ru')
+  const held = engine(on, 'ru')
   await $.session.start(START)
   // The words are put into the language of the messages.
   await clock.advance(0)
-  await $.prompt.submit(sent('раз \\'))
+  await setAside($, held, 'раз')
   await clock.advance(3000)
-  await $.prompt.submit(sent('два \\'))
+  await setAside($, held, 'два')
   await clock.advance(2000)
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -761,31 +721,6 @@ test('the mark tells in a tooltip what the row is, in the language of the messag
   await ui.unmount()
 })
 
-test('the terminal gives a dropped message back to the box: it is taken out, other words stay', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  const held = engine(on)
-  const texts = () => ((held.store.get('drafts/s1') ?? []) as { text: string }[]).map(draft => draft.text)
-
-  await $.session.start(START)
-  await $.prompt.submit(sent('раз \\ '))
-  held.box = 'раз \\ '
-  await clock.advance(1000)
-  expect(held.box).toBe('')
-  expect(texts()).toEqual(['раз'])
-
-  await $.prompt.submit(sent('два \\ '))
-  held.box = 'уже новое'
-  await clock.advance(1000)
-  expect(held.box).toBe('уже новое')
-
-  // A backslash alone is not set aside as a draft of its own.
-  await $.prompt.submit(sent('\\ '))
-  held.box = '\\ '
-  await clock.advance(1000)
-  expect(held.box).toBe('два')
-  expect(texts()).toEqual(['раз'])
-})
-
 test('colors pasted from a terminal do not take the row away, and go back as they were', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
 
@@ -793,8 +728,8 @@ test('colors pasted from a terminal do not take the row away, and go back as the
   const pasted = 'почини \x1b[1;31merror\x1b[0m\x07 в тесте'
 
   await $.session.start(START)
-  await $.prompt.submit(sent(`${pasted} \\`))
-  await $.prompt.submit(sent('второй \x1b[2mчерновик \\'))
+  await setAside($, held, pasted)
+  await setAside($, held, 'второй \x1b[2mчерновик')
   await $.prompt.submit(sent(pasted))
   await clock.advance(5000)
 
@@ -849,7 +784,7 @@ test('a /clear whose new record is not written leaves the old one on the disk', 
   const held = engine(on)
 
   await $.session.start(START)
-  await $.prompt.submit(sent('важное \\'))
+  await setAside($, held, 'важное')
   held.full = true
   await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
   await clock.advance(2000)
@@ -865,7 +800,6 @@ test('a /clear whose new record is not written leaves the old one on the disk', 
 test('what the mod says has a word for each thing, and fills in what it names', () => {
   const english = wordsOf(ENGLISH)
 
-  expect(english.lost(2)).toBe('attachments that could not be kept: 2')
   expect(english.willRun('/compact')).toBe('/compact will run when this turn ends')
   expect(wordsIn('ru').notSent('no')).toBe('[ru] Not sent: no')
   // A table that lacks a text says it in English.
@@ -924,19 +858,6 @@ test('a transcript without a message near its end does not take away what was he
   await ui.unmount()
 })
 
-test('a picture of several parts is put together; one that cannot be read is told of', async () => {
-  const parts = new Map<number, object>([[0, { mediaType: 'image/jpeg', base64: 'AAAA', next: 3 }], [3, { mediaType: 'image/jpeg', base64: 'BBBB', next: 6 }], [6, { mediaType: 'image/jpeg', base64: 'CC' }]])
-  const only = (mediaType: string) => wholeOf(async () => ({ mediaType, base64: 'A' }) as never)
-
-  expect(await wholeOf(async offset => parts.get(offset) as never)).toEqual({ base64: 'AAAABBBBCC', ending: 'jpg' })
-  expect((await only('image/png')).ending).toBe('png')
-  expect((await only('image/svg+xml')).ending).toBe('svg')
-  expect((await only('text/plain')).ending).toBe('txt')
-  expect((await only('')).ending).toBe('bin')
-  await expect(wholeOf(async () => ({ deny: 'gone' }) as never)).rejects.toThrow('gone')
-  await expect(wholeOf(async () => ({ unreadable: 'broken' }) as never)).rejects.toThrow('broken')
-})
-
 test('a draft the box does not take stays, with what stood in the box', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
 
@@ -945,8 +866,8 @@ test('a draft the box does not take stays, with what stood in the box', async ($
   await $.session.start(START)
   // The words are put into the language of the messages.
   await clock.advance(0)
-  await $.prompt.submit(sent('отложено \\'))
-  await $.prompt.submit(sent('ещё одно \\'))
+  await setAside($, held, 'отложено')
+  await setAside($, held, 'ещё одно')
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
@@ -1011,8 +932,8 @@ test('the language: kept by another session until a message here, told by the pe
   await clock.advance(0)
   expect(await about()).toBe(wordsOf(ENGLISH).about)
   // A draft is the person's own words too.
-  await $.prompt.submit(sent('почини сначала тест \\'))
-  await $.prompt.submit(sent('потом почини сборку \\'))
+  await setAside($, held, 'почини сначала тест')
+  await setAside($, held, 'потом почини сборку')
   await clock.advance(0)
   expect(await about()).toBe(wordsIn('ru').about)
 })
@@ -1043,7 +964,7 @@ test('a draft the box refused is carried over a /clear', async ($, on) => {
   const held = engine(on)
 
   await $.session.start(START)
-  await $.prompt.submit(sent('отложено \\'))
+  await setAside($, held, 'отложено')
   held.takes = false
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })

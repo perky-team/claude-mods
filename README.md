@@ -19,8 +19,7 @@ Terminal:
 - 👌 a short "OK" to Claude: press twice to send it
 - 💬 a menu of quick messages in your language; you can set your own list
 - 📁 drafts: set a thought aside without sending it to Claude, and put it back in the prompt box with one press
-  - to save one: the 📁 button, or `\` at the end of a message (in a terminal, `\` and a space)
-  - pictures are kept along with the text
+  - a draft holds the text alone, without pictures
   - drafts outlive a restart and `/clear`
 - 📌 your last message and when you sent it; a click opens it whole, with the two before it
 - the session's name follows the topic: every three messages Haiku looks whether it still fits, and a new one shows with your next message
