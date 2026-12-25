@@ -19,7 +19,7 @@ export type Draft = {
   text: string
   // When it was set aside, in milliseconds.
   at: number
-  // The files its pictures were written to.
+  // The files of its pictures: only a draft of a version before 1.6.0 has them.
   files: string[]
 }
 

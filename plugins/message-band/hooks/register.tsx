@@ -8,7 +8,7 @@ import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, okGlyph, trayGlyph } from '.
 import { closeAny, closePanel, readPanel, togglePanel } from './panel'
 import { buttonLabel, flushQuick, heardQuick, pressOk, quickAnswered, quickCarried, readOk, readQuick, sendQuick, startQuick } from './quick'
 import { forget, noteAsk, readRecent, recall } from './recent'
-import { carryDrafts, draftLabel, draftOf, loadDrafts, pressStash, readDrafts, readNotice, restore, stashSent, wipe } from './stash'
+import { carryDrafts, draftLabel, loadDrafts, pressStash, readDrafts, readNotice, restore } from './stash'
 import { isTyped } from './samples'
 import { everyIn } from './naming'
 import { nameAnswered, nameSaid, nameWithMessage } from './title'
@@ -21,10 +21,6 @@ const day = atom({ plugin: 'message-band', key: 'day' } as const, '')
 // Whether the main loop's turn runs, from its own start and end: read at the
 // press, not from a drawing that may be older than the turn's end.
 const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
-
-// The app empties the box itself once a message is sent: a draft put back
-// sooner would go with it.
-const RESTORE_AFTER_MS = 400
 
 // By then the process is on the new session's id.
 const AFTER_CLEAR_MS = 1000
@@ -79,28 +75,6 @@ export const register: Register = (on, options) => {
     const { origin } = e
     const isByHand = isTyped(e)
     const isMessage = isByHand || (origin.kind === 'plugin' && origin.asUser === true && !e.command && !e.isMeta)
-    const aside = isMessage ? draftOf(e.text) : null
-
-    if (aside !== null) {
-      const attachments = e.attachments ?? []
-
-      // A backslash alone brings the last draft back.
-      if (aside === '' && attachments.length === 0) {
-        $.clock.after(RESTORE_AFTER_MS, async () => {
-          await wipe($, e.text)
-          await restore($)
-        })
-
-        return { drop: (await readDrafts($)).length > 0 ? '📁' : '📁 0' }
-      }
-
-      const drop = await stashSent($, aside, attachments)
-
-      $.clock.after(RESTORE_AFTER_MS, () => wipe($, e.text))
-
-      return { drop }
-    }
-
     const text = isMessage ? askText(e.text, (e.attachments?.length ?? 0) > 0) : ''
     const takeBack = text ? await noteAsk($, text) : undefined
 

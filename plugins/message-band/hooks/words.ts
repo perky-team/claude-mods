@@ -13,7 +13,6 @@ export type Words = {
   drafts: string
   pin: string
   saved: string
-  lost: (count: number) => string
   notKept: string
   emptyBox: string
   notPutBack: (why: string) => string
@@ -36,7 +35,6 @@ export const ENGLISH = {
   drafts: 'sets the text of the prompt box aside, and puts it back',
   pin: 'your last messages in full',
   saved: 'Saved for later',
-  lost: 'attachments that could not be kept: {count}',
   notKept: 'The drafts could not be written to disk: they are kept until this session closes',
   emptyBox: 'The prompt box is empty: nothing to set aside',
   notPutBack: 'The prompt box did not take the draft: {why}',
@@ -61,7 +59,6 @@ export const wordsOf = (table: Table): Words => {
     drafts: say('drafts'),
     pin: say('pin'),
     saved: say('saved'),
-    lost: count => say('lost', { count }),
     notKept: say('notKept'),
     emptyBox: say('emptyBox'),
     notPutBack: why => say('notPutBack', { why }),
