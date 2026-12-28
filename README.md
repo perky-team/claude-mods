@@ -16,12 +16,14 @@ Terminal:
 
 ![message-band in a terminal](plugins/message-band/docs/terminal.png)
 
-- ▶️ 💡 📊 quick messages, sent with one press, in your language: "Do it", "Explain it briefly and more simply", "Brief status, your questions, and what to do next"
+- 📊 💡 ▶️ quick messages in your language: "Brief status, your questions, and what to do next", "Explain it briefly and more simply", "Do it"
+  - the first press shows what will be sent, a second within three seconds sends it
   - the `quickMessages` option sets your own list; a slash command such as `/compact` can be in it too
 - 📁 drafts: set a thought aside without sending it to Claude, and put it back in the prompt box with one press
   - a draft holds the text alone, without pictures
   - drafts outlive a restart and `/clear`
 - 📌 your last message and when you sent it; a click opens it whole, with the two before it
+- point at a button, and the row says what it does
 - the session's name follows the topic: every three messages Haiku looks whether it still fits, and a new one shows with your next message
   - a name you gave the session yourself stays
   - the `nameEvery` option sets how often to look; 0 turns it off

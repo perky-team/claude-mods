@@ -6,7 +6,7 @@ import { askText, dayOf, oneLine, whenOf } from './logic'
 import { listed } from './tooltip'
 import { MARK_GLYPH, PIN_GLYPH, SEPARATOR, WAIT_GLYPH, markSvg, trayGlyph } from './icons'
 import { closeAny, readPanel, togglePanel } from './panel'
-import { buttonLabel, commandOf, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
+import { buttonLabel, commandOf, flushQuick, heardQuick, pressTwice, quickAnswered, quickCarried, readArmed, readQuick, sendQuick, startQuick } from './quick'
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, loadDrafts, pressStash, readDrafts, readNotice, restore } from './stash'
 import { isTyped } from './samples'
@@ -26,6 +26,9 @@ const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
 const AFTER_CLEAR_MS = 1000
 
 const DAY_CHECK_MS = 10 * 60 * 1000
+
+// A button's address, and the name of the group its hint lights with.
+const quickKey = (item: { text: string }, i: number): string => (item.text === '/compact' ? 'compact' : `quick-${i}`)
 
 export const register: Register = (on, options) => {
   let checking: { cancel: () => void } | undefined
@@ -155,20 +158,27 @@ export const register: Register = (on, options) => {
     // opens is open: a bare one draws no other mark.
     const bare = (isLit: boolean) => (isLit ? {} : { plain: true as const })
     const language = await readCode($)
+    const said = await wordsFor($)
+    const armed = await readArmed($)
+    // What each button in the row now does, by its key.
+    const hints = [
+      ...items.map((item, i) => {
+        const key = quickKey(item, i)
+        const does = commandOf(item.text) === null ? said.sends(item.text) : said.runs(item.text)
+
+        return { key, text: `${buttonLabel(item)} ${key === armed ? said.again(does) : said.twice(does)}` }
+      }),
+      { key: 'stash', text: `${trayGlyph(0)} ${said.drafts}` },
+      ...(last !== undefined ? [{ key: 'toggle', text: `${PIN_GLYPH} ${said.pin}` }] : []),
+    ]
+    // After the first press the line says what the second does.
+    const asked = hints.find(hint => hint.key === armed)
     let mark = <Text dimColor>{MARK_GLYPH}</Text>
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
       const { Svg } = table
-      const said = await wordsFor($)
       const { about } = said
-      // Of the buttons that are in the row now.
-      const sign = markSvg(
-        listed(about, [
-          ...items.map(item => `${buttonLabel(item)} ${commandOf(item.text) === null ? said.sends(item.text) : said.runs(item.text)}`),
-          `${trayGlyph(0)} ${said.drafts}`,
-          ...(last !== undefined ? [`${PIN_GLYPH} ${said.pin}`] : []),
-        ]),
-      )
+      const sign = markSvg(listed(about, hints.map(hint => hint.text)))
 
       mark = <Svg source={sign.source} alt={about} isInteractive width={sign.width} height={sign.height} />
     }
@@ -194,36 +204,67 @@ export const register: Register = (on, options) => {
               {mark}
               {items.map((item, i) => {
                 const isCompact = item.text === '/compact'
-                const isLit = isCompact && isWaiting
+                const isQueuedNow = isCompact && isWaiting
+                const key = quickKey(item, i)
 
                 return (
                   <Button
-                    key={isCompact ? 'compact' : `quick-${i}`}
-                    label={isLit ? WAIT_GLYPH : buttonLabel(item)}
-                    {...bare(isLit)}
+                    key={key}
+                    hover={{ scope: key }}
+                    label={isQueuedNow ? WAIT_GLYPH : buttonLabel(item)}
+                    // A terminal would put brackets round it and move the row under the pointer.
+                    {...bare(isQueuedNow || (key === armed && e.surface !== 'terminal'))}
                     // /compact has its own hourglass and its own way round a refusal.
-                    onPress={async () => (isCompact ? pressCompact($, await read($, inTurn)) : sendQuick($, i))}
+                    // While a compaction waits a press only says so: no second one is needed.
+                    onPress={async () => {
+                      const compact = async () => pressCompact($, await read($, inTurn))
+
+                      return isCompact && (await isQueued($)) ? compact() : pressTwice($, key, isCompact ? compact : () => sendQuick($, i))
+                    }}
                   />
                 )
               })}
               {items.length === 0 ? null : separator}
-              <Button key="stash" label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
+              <Button key="stash" hover={{ scope: 'stash' }} label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
               {last === undefined ? null : separator}
-              {last === undefined ? null : <Button key="toggle" label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
+              {last === undefined ? null : <Button key="toggle" hover={{ scope: 'toggle' }} label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
             </Box>
           </Box>
-          <Box flexDirection="column" flexShrink={1}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1}>
             {before.map((ask, i) => (
               <Text key={`before-${i}`} dimColor wrap="truncate-end">{`${whenOf(ask.at, now, language)} · ${oneLine(ask.text)}`}</Text>
             ))}
-            {notice ? (
+            {asked ? (
+              <Text color="warning" wrap="truncate-end">{asked.text}</Text>
+            ) : notice ? (
               <Text color="success" wrap="truncate-end">{`✓ ${notice}`}</Text>
-            ) : last === undefined ? null : (
+            ) : last === undefined ? (
+              // Holds the line that a hint is drawn on.
+              <Text>{'\u00A0'}</Text>
+            ) : (
               <Text wrap={isOpen ? 'wrap' : 'truncate-end'}>
                 <Text dimColor>{`${whenOf(last.at, now, language)} · `}</Text>
                 {isOpen ? last.text : oneLine(last.text)}
               </Text>
             )}
+            {/* A button has no tooltip of its own, and nothing drawn above the band
+                shows. So the hint covers the line beside the buttons while the
+                pointer is on one, and moves nothing. */}
+            {(asked ? [] : hints).map(hint => (
+              <Box
+                key={`hint-${hint.key}`}
+                position="absolute"
+                top={before.length}
+                left={0}
+                right={0}
+                display="none"
+                hover={{ scope: hint.key, display: 'flex' }}
+                backgroundColor="userMessageBackground"
+                paddingX={1}
+              >
+                <Text wrap="truncate-end">{hint.text}</Text>
+              </Box>
+            ))}
           </Box>
         </Box>
         {isPicking

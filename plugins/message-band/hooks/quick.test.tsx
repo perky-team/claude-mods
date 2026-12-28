@@ -123,6 +123,12 @@ const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
 // The words a language gets from that translation.
 const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
 
+// A quick message goes with the second press.
+const twice = async (ui: { press: (at: { key: string }) => Promise<unknown> }, key: string) => {
+  await ui.press({ key })
+  await ui.press({ key })
+}
+
 // What the mark's tooltip says of each button, as a desktop shows it.
 const tips = async ($: Engine): Promise<string[]> => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
@@ -140,7 +146,7 @@ const tips = async ($: Engine): Promise<string[]> => {
 }
 
 test('the option is a list of names and messages; a message may stand alone', async () => {
-  expect(quickItems(undefined).map(item => [item.icon, item.label])).toEqual([['▶️', 'Go'], ['💡', 'Simpler'], ['📊', 'Status']])
+  expect(quickItems(undefined).map(item => [item.icon, item.label])).toEqual([['📊', 'Status'], ['💡', 'Simpler'], ['▶️', 'Go']])
   expect(quickItems(' a ;; Run it = npm test --x=5\n-y; set x=5 ; B = a')).toEqual([{ label: 'a', text: 'a' }, { label: 'Run it', text: 'npm test --x=5 -y' }, { label: 'set x=5', text: 'set x=5' }])
   expect(quickItems('  ')).toEqual([])
   expect(quickItems('please run every test in the repository')[0]?.label).toBe('please run every test in the…')
@@ -182,7 +188,7 @@ test('an answer that has not one button for each message is not taken', async ()
   expect(withWords(items, parseButtons('sorry'))).toBe(null)
 })
 
-test('the row has the messages in the person\'s language; a press sends one as their words', OWN_LIST, async ($, on) => {
+test('the row has the messages in the person\'s language; two presses send one as their words', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
   const state = engine(on, ['сделай аудит сперва', 'да', 'Brief status'])
@@ -206,21 +212,21 @@ test('the row has the messages in the person\'s language; a press sends one as t
     expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦')
     expect((await ui.find({ key: 'quick-5' }))?.props.label).toBe('🚀')
     expect(state.submitted).toEqual([])
-    await ui.press({ key: 'quick-2' })
+    await twice(ui, 'quick-2')
     expect(state.submitted).toEqual([{ text: 'что дальше?', asUser: true }])
     expect(state.noted).toEqual([])
     // It stands in the row as the person's last message.
     await clock.advance(10)
     expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d · что дальше\?$/ })).toBeTruthy()
     // Again at once is the same click twice.
-    await ui.press({ key: 'quick-2' })
+    await twice(ui, 'quick-2')
     expect(state.submitted.length).toBe(1)
     await clock.advance(2000)
     await ui.unmount()
   }
 })
 
-test('the three messages out of the box are in Russian and in English with no request; one press sends one', async ($, on) => {
+test('the three messages out of the box are in Russian and in English with no request; two presses send one', async ($, on) => {
   const clock = mock.clock(on)
   const store = new Map<string, unknown>()
 
@@ -228,8 +234,8 @@ test('the three messages out of the box are in Russian and in English with no re
   on('store.set', (_, e) => (store.set(e.key, (e as { value: unknown }).value), { value: undefined }) as never)
 
   const state = engine(on)
-  const russian = ['Делай', 'Объясни кратко и проще', 'Краткий статус. Задай вопросы, если они есть, и предложи, что делать дальше']
-  const english = ['Do it', 'Explain it briefly and more simply', 'Brief status. Ask me your questions if you have any, and suggest what to do next']
+  const russian = ['Краткий статус. Задай вопросы, если они есть, и предложи, что делать дальше', 'Объясни кратко и проще', 'Делай']
+  const english = ['Brief status. Ask me your questions if you have any, and suggest what to do next', 'Explain it briefly and more simply', 'Do it']
   const say = async (text: string) => {
     await $.prompt.submit({ text, origin: { kind: 'composer' }, wait: false } as never)
     await clock.advance(10)
@@ -248,7 +254,7 @@ test('the three messages out of the box are in Russian and in English with no re
   for (const [i, text] of russian.entries()) {
     state.submitted.length = 0
     await clock.advance(2000)
-    await ui.press({ key: `quick-${i}` })
+    await twice(ui, `quick-${i}`)
     expect(state.submitted).toEqual([{ text, asUser: true }])
   }
 
@@ -295,7 +301,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
 
   // The next request of the turn answers it: nothing more is sent.
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   expect(state.noted.length).toBe(1)
   expect(state.noted[0]).toContain('«статус кратко»')
   expect(state.toasts).toEqual([wordsIn('ru').sent('статус кратко')])
@@ -310,7 +316,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
   // person's own message.
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   await step('a1')
   await $.turn.complete({ ...DONE, turnId: 't' })
   await clock.advance(10)
@@ -326,7 +332,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
   said = ''
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   await step()
   said = 'all done'
   await step()
@@ -338,7 +344,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
   state.submitted.length = 0
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   await $.turn.complete({ ...DONE, isAborted: true, turnId: 't' } as never)
   await clock.advance(10)
   expect(state.submitted).toEqual([])
@@ -348,7 +354,7 @@ test('while Claude works the message joins the running turn; unread at its end, 
   state.submitted.length = 0
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   expect(state.submitted.map(s => s.text)).toEqual(['статус кратко'])
   await ui.unmount()
 })
@@ -363,7 +369,7 @@ test('a quick message that is refused says so, and is not shown as sent', async 
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   await clock.advance(10)
   expect(state.toasts).toEqual(['Not sent: a hook said no'])
   expect(await ui.find({ key: 'toggle' })).toBeUndefined()
@@ -463,13 +469,13 @@ test('a slash command in the list runs as typed, with its arguments', { options:
 
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'quick-0' })
+  await twice(ui, 'quick-0')
   expect(ran).toEqual(['review the diff'])
   expect(state.submitted).toEqual([])
   // During a turn it waits for the turn's end, and says so.
   await clock.advance(2000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'quick-0' })
+  await twice(ui, 'quick-0')
   expect(state.toasts).toEqual(['/review the diff will run when this turn ends'])
   // Only what the option names: no /compact here. An item with no icon shows its name.
   expect((await ui.find({ key: 'quick-0' }))?.props.label).toBe('Review')
@@ -552,9 +558,87 @@ test('a quick message that fails says why', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'quick-1' })
+  await twice(ui, 'quick-1')
   await clock.advance(10)
   expect(state.toasts).toHaveLength(1)
   expect(state.toasts[0]).toMatch(/^Not sent: /)
   await ui.unmount()
+})
+
+test('the first press asks for the second and sends nothing; it waits three seconds, and one button at a time', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const state = engine(on)
+
+  await $.session.start(START)
+
+  for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
+    state.submitted.length = 0
+    await clock.advance(5000)
+
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const asked = async () => (await ui.findAll({ type: 'Text', text: /press again/ })).map(text => text.text)
+    const isLit = async (key: string) => (await ui.find({ key }))?.props.plain === undefined
+
+    expect(await asked()).toEqual([])
+    await ui.press({ key: 'quick-2' })
+    expect(await asked()).toEqual(['▶️ press again: sends “Do it”'])
+    // A terminal's brackets would move the row under the pointer.
+    expect([await isLit('quick-1'), await isLit('quick-2')]).toEqual([false, surface !== 'terminal'])
+    // No hint over it, though the pointer rests on the button.
+    expect(await ui.findAll({ type: 'Text', text: /press twice/ })).toEqual([])
+    await clock.advance(3000)
+    expect(await asked()).toEqual([])
+    expect(await isLit('quick-2')).toBe(false)
+    expect(state.submitted).toEqual([])
+
+    // Too late for the second: it is a first one again.
+    await ui.press({ key: 'quick-2' })
+    expect(state.submitted).toEqual([])
+    // Another button is armed instead, for three seconds of its own.
+    await clock.advance(2000)
+    await ui.press({ key: 'quick-1' })
+    expect(await asked()).toEqual(['💡 press again: sends “Explain it briefly and more simply”'])
+    await clock.advance(2000)
+    expect(await asked()).toHaveLength(1)
+    await ui.press({ key: 'quick-1' })
+    expect(state.submitted.map(sent => sent.text)).toEqual(['Explain it briefly and more simply'])
+    expect(await asked()).toEqual([])
+    // A press too many of a fast hand arms nothing.
+    await ui.press({ key: 'quick-1' })
+    expect(await asked()).toEqual([])
+    await ui.unmount()
+  }
+})
+
+test('each button has a hint of its own, hidden until the pointer is on it', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  engine(on)
+  await $.session.start(START)
+  await $.prompt.submit({ text: 'please fix the build', origin: { kind: 'composer' }, wait: false } as never)
+  await clock.advance(10)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    // A drawn element holds its hover beside its props.
+    type Drawn = { type?: string; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: Drawn[] }
+    const all = (drawn: Drawn): Drawn[] => [drawn, ...(drawn.children ?? []).flatMap(all)]
+    const elements = all((await ui.find({ type: 'Box' })) as unknown as Drawn)
+    const buttons = elements.filter(element => element.type === 'Button')
+
+    expect(buttons.map(button => button.props!.key)).toEqual(['quick-0', 'quick-1', 'quick-2', 'stash', 'toggle'])
+
+    for (const button of buttons) {
+      const lit = elements.filter(element => element.type === 'Box' && element.hover?.scope === button.props!.key)
+
+      expect(button.hover?.scope).toBe(button.props!.key)
+      expect(lit).toHaveLength(1)
+      // Nothing moves as it shows.
+      expect(lit[0]).toMatchObject({ props: { display: 'none', position: 'absolute' }, hover: { display: 'flex' } })
+      expect(JSON.stringify(lit[0])).toContain(String(button.props!.label))
+    }
+
+    await ui.unmount()
+  }
 })

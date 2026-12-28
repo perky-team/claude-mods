@@ -23,8 +23,15 @@ const begin = async ($: Engine, on: On) => {
   await $.session.start(START)
 }
 
-test('/compact in the list compacts with one press', OWN_LIST, async ($, on) => {
-  mock.clock(on)
+// The second press runs it; a moment later the button may be armed anew.
+const twice = async (ui: { press: (at: { key: string }) => Promise<unknown> }, clock: { advance: (ms: number) => Promise<unknown> }) => {
+  await clock.advance(2000)
+  await ui.press({ key: 'compact' })
+  await ui.press({ key: 'compact' })
+}
+
+test('/compact in the list compacts with two presses', OWN_LIST, async ($, on) => {
+  const clock = mock.clock(on)
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   // How the engine answers: /compact runs, or is refused; the direct call, as
@@ -64,7 +71,11 @@ test('/compact in the list compacts with one press', OWN_LIST, async ($, on) => 
 
     expect((await button())?.label).toBe('📦')
 
-    // One press runs /compact once, as the person would type it.
+    // The first press runs nothing; the second runs /compact once, as the
+    // person would type it.
+    await clock.advance(2000)
+    await ui.press({ key: 'compact' })
+    expect(ran).toEqual([])
     await ui.press({ key: 'compact' })
     expect(ran).toEqual(['compact'])
     expect((await button())?.label).toBe('📦')
@@ -76,7 +87,7 @@ test('/compact in the list compacts with one press', OWN_LIST, async ($, on) => 
   toasts.length = 0
   await $.turn.start({ text: 'go', turnId: 't1' })
   const busy = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await busy.press({ key: 'compact' })
+  await twice(busy, clock)
   expect(toasts.at(-1)).toBe('Compaction will run when this turn ends')
   await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' })
   await busy.unmount()
@@ -85,7 +96,7 @@ test('/compact in the list compacts with one press', OWN_LIST, async ($, on) => 
   commandRefused = 'message-band: compact cannot run here'
   toasts.length = 0
   const idle = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await idle.press({ key: 'compact' })
+  await twice(idle, clock)
   expect(direct).toBe(1)
   // (A test's throwing hook is skipped: the reason is the kit's own here.)
   expect(toasts.at(-1)?.startsWith('Not compacted: ')).toBe(true)
@@ -111,7 +122,7 @@ test('the compact button: its hourglass, a press while it runs, and a command th
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const button = async () => (await ui.find({ key: 'compact' }))?.props
 
-  await ui.press({ key: 'compact' })
+  await twice(ui, clock)
   expect((await button())?.label).toBe('⏳')
   expect((await button())?.plain).toBeUndefined()
 
@@ -124,7 +135,7 @@ test('the compact button: its hourglass, a press while it runs, and a command th
   expect((await button())?.label).toBe('📦')
 
   // A start puts it at rest at once.
-  await ui.press({ key: 'compact' })
+  await twice(ui, clock)
   expect((await button())?.label).toBe('⏳')
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect((await button())?.label).toBe('📦')
@@ -132,7 +143,7 @@ test('the compact button: its hourglass, a press while it runs, and a command th
 })
 
 test('where the command is refused, the direct call compacts or says why not', OWN_LIST, async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   // The command refused: a test's throwing hook is skipped, and no command
   // of that name is registered beneath.
   on('command.run', () => {
@@ -154,20 +165,20 @@ test('where the command is refused, the direct call compacts or says why not', O
   const label = async () => (await ui.find({ key: 'compact' }))?.props.label
 
   // The direct call compacts: nothing to say, the button back at rest.
-  await ui.press({ key: 'compact' })
+  await twice(ui, clock)
   expect(toasts).toEqual([])
   expect(await label()).toBe('📦')
 
   // The direct call declines: its reason.
   skip = 'nothing to compact'
-  await ui.press({ key: 'compact' })
+  await twice(ui, clock)
   expect(toasts.at(-1)).toBe('Not compacted: nothing to compact')
   expect(await label()).toBe('📦')
   await ui.unmount()
 })
 
 test("a subagent's turn neither starts nor ends the main one", OWN_LIST, async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('command.run', () => ({ text: 'Compacted' }))
@@ -185,7 +196,7 @@ test("a subagent's turn neither starts nor ends the main one", OWN_LIST, async (
   const waits = async () => {
     toasts.length = 0
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    await ui.press({ key: 'compact' })
+    await twice(ui, clock)
     await ui.unmount()
 
     return toasts.includes('Compaction will run when this turn ends')
@@ -210,7 +221,7 @@ test('the row: the mark of the mod, the quick messages, the drafts, with a line 
     const ui = await $.ui.mount({ ...BAND, surface })
 
     expect((await ui.findAll({ type: 'Svg' })).length).toBe(surface === 'desktop' ? 1 : 0)
-    expect((await ui.findAll({ type: 'Button' })).map(button => button.props.label)).toEqual(['▶️', '💡', '📊', '📁'])
+    expect((await ui.findAll({ type: 'Button' })).map(button => button.props.label)).toEqual(['📊', '💡', '▶️', '📁'])
     // No message sent yet: no 📌, and no line before it.
     expect((await ui.findAll({ type: 'Text', text: /^│$/ })).length).toBe(1)
     await ui.unmount()
@@ -229,7 +240,7 @@ test('a command that ends late does not put a later one at rest', OWN_LIST, asyn
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const label = async () => (await ui.find({ key: 'compact' }))?.props.label
   const press = async () => {
-    await ui.press({ key: 'compact' })
+    await twice(ui, clock)
     await clock.advance(1)
   }
 

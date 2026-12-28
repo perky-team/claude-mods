@@ -1,5 +1,5 @@
 // The quick messages, each a button of the row: short texts the person sends
-// with one press, put into the language they write in.
+// with two presses, put into the language they write in.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
@@ -12,14 +12,14 @@ import { isEnglish, readLanguage } from './speech'
 import { learnWords, wordsFor } from './words'
 
 export const QUICK_DEFAULT =
-  '▶️ Go = Do it; 💡 Simpler = Explain it briefly and more simply; 📊 Status = Brief status. Ask me your questions if you have any, and suggest what to do next'
+  '📊 Status = Brief status. Ask me your questions if you have any, and suggest what to do next; 💡 Simpler = Explain it briefly and more simply; ▶️ Go = Do it'
 
 // The same three in Russian, as they were first asked for: a small model has
-// "Сделай это" for the first. English needs none, any other language is asked for.
+// "Сделай это" for the last. English needs none, any other language is asked for.
 const RUSSIAN = [
-  { label: 'Делай', text: 'Делай' },
-  { label: 'Проще', text: 'Объясни кратко и проще' },
   { label: 'Статус', text: 'Краткий статус. Задай вопросы, если они есть, и предложи, что делать дальше' },
+  { label: 'Проще', text: 'Объясни кратко и проще' },
+  { label: 'Делай', text: 'Делай' },
 ]
 
 // A button as wide as a long message would push the others off the row.
@@ -130,7 +130,13 @@ const shown = atom({ plugin: 'message-band', key: 'quick' } as const, quickItems
 const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
 const STORE = 'quick'
 
-// A double click is one message.
+// The button that was pressed once and waits for the second press, by its key;
+// empty for none.
+const armed = atom({ plugin: 'message-band', key: 'armed' } as const, '')
+// How long it waits.
+export const ARMED_MS = 3000
+
+// A press too many of a fast hand arms nothing anew.
 const AGAIN_MS = 1500
 
 // The items as the row shows them now.
@@ -144,7 +150,10 @@ let source: QuickItem[] = []
 let shownCode = ''
 let asking = false
 let isAskedAgain = false
-let sentAt = -Infinity
+let ranAt = -Infinity
+// The first press, kept here too: two quick ones may both come before the row
+// is drawn again.
+let first = { key: '', at: -Infinity }
 // A message handed to the running turn and not yet answered.
 let waiting: string | null = null
 // Whether a request has carried it.
@@ -257,8 +266,10 @@ export async function learnQuick($: EngineInterface): Promise<void> {
 export async function startQuick($: EngineInterface, option: unknown): Promise<void> {
   source = quickItems(option)
   shownCode = ''
-  sentAt = -Infinity
+  ranAt = -Infinity
+  first = { key: '', at: -Infinity }
   waiting = null
+  await update($, armed, () => '')
 
   const stored = (await $.store.get(STORE).catch(() => null)) as Stored
   const kept = JSON.stringify(stored?.source) === JSON.stringify(source) ? withWords(source, stored?.buttons) : null
@@ -283,6 +294,42 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
   $.clock.after(0, () => learnQuick($))
 }
 
+export async function readArmed($: EngineInterface): Promise<string> {
+  return await read($, armed)
+}
+
+// The first press arms a button, the second within three seconds does what it
+// is for: it may start work, so a stray press does nothing. A press on another
+// button arms that one instead.
+export async function pressTwice($: EngineInterface, key: string, run: () => Promise<void>): Promise<void> {
+  const now = await $.clock.now()
+
+  if (now - ranAt < AGAIN_MS) {
+    return
+  }
+
+  if (first.key === key && now - first.at < ARMED_MS) {
+    ranAt = now
+    first = { key: '', at: -Infinity }
+    await update($, armed, () => '')
+    await run()
+
+    return
+  }
+
+  const mine = { key, at: now }
+
+  first = mine
+  await update($, armed, () => key)
+  $.clock.after(ARMED_MS, async () => {
+    // A later press has its own wait.
+    if (first === mine) {
+      first = { key: '', at: -Infinity }
+      await update($, armed, () => '')
+    }
+  })
+}
+
 // Sends one of the messages, or runs its command.
 export async function sendQuick($: EngineInterface, index: number): Promise<void> {
   const text = (await read($, shown))[index]?.text
@@ -293,14 +340,6 @@ export async function sendQuick($: EngineInterface, index: number): Promise<void
 }
 
 async function send($: EngineInterface, text: string): Promise<void> {
-  const now = await $.clock.now()
-
-  if (now - sentAt < AGAIN_MS) {
-    return
-  }
-
-  sentAt = now
-
   const words = await wordsFor($)
   const command = commandOf(text)
 

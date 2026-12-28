@@ -2,6 +2,17 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 - 2026-12-28
+
+### Added
+
+- Each button has a hint: with the pointer on it, the row says beside the buttons what it does, over the last message, and nothing moves. It stands in the row, as a mod can draw nothing above the band.
+
+### Changed
+
+- A quick message goes with the second press. The first lights the button and shows in the row what will be sent; without a second within three seconds nothing happens. `/compact` and other commands of your own list work so too. In a terminal leave half a second between the presses: it takes a faster pair for a double click, which selects text. 📁 and 📌 still take one press.
+- The quick messages out of the box stand the other way round: 📊 💡 ▶️.
+
 ## 2.0.0 - 2026-12-28
 
 ### Changed
