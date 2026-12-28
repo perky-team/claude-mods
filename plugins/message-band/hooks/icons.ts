@@ -20,6 +20,9 @@ export const markSvg = (about: string): { source: string; width: number; height:
 // /compact among the quick messages, while a compaction waits or runs.
 export const WAIT_GLYPH = '⏳'
 
+// A quick button pressed once: it waits for the second press.
+export const AGAIN_GLYPH = '👆'
+
 // Between the quick messages, the drafts and the last message.
 export const SEPARATOR = '│'
 

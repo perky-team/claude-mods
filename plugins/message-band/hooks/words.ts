@@ -8,11 +8,13 @@ export type Words = {
   // What the row is, for the tooltip of its mark.
   about: string
   // What each button of the row does: the app gives a button no tooltip.
-  // Before what a quick message does, at rest and after the first press.
+  // Before what a quick message does.
   twice: (does: string) => string
-  again: (does: string) => string
   sends: (text: string) => string
   runs: (command: string) => string
+  // The second line of a quick button's card, under its text.
+  toSend: string
+  toRun: string
   drafts: string
   pin: string
   saved: string
@@ -34,9 +36,10 @@ export type Words = {
 export const ENGLISH = {
   about: 'message-band: your last message, drafts and quick messages',
   twice: 'press twice: {does}',
-  again: 'press again: {does}',
   sends: 'sends “{text}”',
   runs: 'runs {command}',
+  toSend: 'Press twice to send',
+  toRun: 'Press twice to run',
   drafts: 'sets the text of the prompt box aside, and puts it back',
   pin: 'your last messages in full',
   saved: 'Saved for later',
@@ -60,9 +63,10 @@ export const wordsOf = (table: Table): Words => {
   return {
     about: say('about'),
     twice: does => say('twice', { does }),
-    again: does => say('again', { does }),
     sends: text => say('sends', { text }),
     runs: command => say('runs', { command }),
+    toSend: say('toSend'),
+    toRun: say('toRun'),
     drafts: say('drafts'),
     pin: say('pin'),
     saved: say('saved'),

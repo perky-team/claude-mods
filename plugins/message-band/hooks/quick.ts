@@ -4,6 +4,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { QuickItem } from '../types'
+import { AGAIN_GLYPH } from './icons'
 import { noteOf, oneLine } from './logic'
 import { ownWords } from './language'
 import { noteAsk } from './recent'
@@ -39,6 +40,10 @@ const iconedName = (name: string): { label: string; icon?: string } => {
 // What the button shows: its icon alone, so several fit in the row, or its name
 // where it has none.
 export const buttonLabel = (item: QuickItem): string => item.icon ?? item.label
+
+// After the first press another icon stands in its place. A name stays, so the
+// button does not shrink from under the pointer.
+export const armedLabel = (item: QuickItem): string => (item.icon ? AGAIN_GLYPH : `${AGAIN_GLYPH} ${item.label}`)
 
 // The option's items, a semicolon between them, each `name =
 // message`: the button's label and what it sends. A message with no name is its own. The

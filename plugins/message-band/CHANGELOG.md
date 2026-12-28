@@ -2,6 +2,13 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.2 - 2026-12-28
+
+### Changed
+
+- In the desktop app the card over a quick message has two lines: the text in quotes, and "Press twice to send" under it. A command shows as it is, with "Press twice to run".
+- After the first press the button's icon turns to 👆 for three seconds; the row no longer asks for the second press in words.
+
 ## 2.1.1 - 2026-12-28
 
 ### Fixed

@@ -565,7 +565,7 @@ test('a quick message that fails says why', async ($, on) => {
   await ui.unmount()
 })
 
-test('the first press asks for the second and sends nothing; it waits three seconds, and one button at a time', async ($, on) => {
+test('the first press changes the icon and sends nothing; it waits three seconds, and one button at a time', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
   const state = engine(on)
@@ -577,21 +577,17 @@ test('the first press asks for the second and sends nothing; it waits three seco
     await clock.advance(5000)
 
     const ui = await $.ui.mount({ ...BAND, surface })
-    // In the app the button's own card says it too.
-    const asked = async () => [...new Set((await ui.findAll({ type: 'Text', text: /press again/ })).map(text => text.text))]
-    const isLit = async (key: string) => (await ui.find({ key }))?.props.plain === undefined
+    const icons = async () => (await ui.findAll({ type: 'Button' })).slice(0, 3).map(button => button.props.label)
+    const words = async () => (await ui.findAll({ type: 'Text' })).map(text => text.text)
+    const atRest = await words()
 
-    expect(await asked()).toEqual([])
+    expect(await icons()).toEqual(['📊', '💡', '▶️'])
     await ui.press({ key: 'quick-2' })
-    expect(await asked()).toEqual(['▶️ press again: sends “Do it”'])
-    // A terminal's brackets would move the row under the pointer.
-    expect([await isLit('quick-1'), await isLit('quick-2')]).toEqual([false, surface !== 'terminal'])
-    // No hint over it, though the pointer rests on the button; the app's cards
-    // of the other buttons stay.
-    expect((await ui.findAll({ type: 'Text', text: /press twice/ })).map(text => text.text.slice(0, 2))).toEqual(surface === 'desktop' ? ['📊', '💡'] : [])
+    expect(await icons()).toEqual(['📊', '💡', '👆'])
+    // Nothing in words asks for the second press.
+    expect(await words()).toEqual(atRest)
     await clock.advance(3000)
-    expect(await asked()).toEqual([])
-    expect(await isLit('quick-2')).toBe(false)
+    expect(await icons()).toEqual(['📊', '💡', '▶️'])
     expect(state.submitted).toEqual([])
 
     // Too late for the second: it is a first one again.
@@ -600,17 +596,41 @@ test('the first press asks for the second and sends nothing; it waits three seco
     // Another button is armed instead, for three seconds of its own.
     await clock.advance(2000)
     await ui.press({ key: 'quick-1' })
-    expect(await asked()).toEqual(['💡 press again: sends “Explain it briefly and more simply”'])
+    expect(await icons()).toEqual(['📊', '👆', '▶️'])
     await clock.advance(2000)
-    expect(await asked()).toHaveLength(1)
+    expect(await icons()).toEqual(['📊', '👆', '▶️'])
     await ui.press({ key: 'quick-1' })
     expect(state.submitted.map(sent => sent.text)).toEqual(['Explain it briefly and more simply'])
-    expect(await asked()).toEqual([])
+    expect(await icons()).toEqual(['📊', '💡', '▶️'])
     // A press too many of a fast hand arms nothing.
     await ui.press({ key: 'quick-1' })
-    expect(await asked()).toEqual([])
+    expect(await icons()).toEqual(['📊', '💡', '▶️'])
     await ui.unmount()
   }
+})
+
+const CARDS: Record<string, string[]> = {
+  'quick-0': ['"Brief status. Ask me your questions if you have any, and suggest what to do next"', 'Press twice to send'],
+  'quick-1': ['"Explain it briefly and more simply"', 'Press twice to send'],
+  'quick-2': ['"Do it"', 'Press twice to send'],
+  stash: ['sets the text of the prompt box aside, and puts it back'],
+  toggle: ['your last messages in full'],
+}
+
+test('the card of a command says that it runs', { options: { quickMessages: 'Compact = /compact; Cost = /cost' } }, async ($, on) => {
+  mock.clock(on)
+  mock.store(on)
+  engine(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  const lines = async () => (await ui.findAll({ type: 'Text', text: /^(\/|Press )/ })).map(text => text.text)
+
+  expect(await lines()).toEqual(['/compact', 'Press twice to run', '/cost', 'Press twice to run'])
+  await ui.press({ key: 'quick-1' })
+  // A button with no icon keeps its name.
+  expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('👆 Cost')
+  await ui.unmount()
 })
 
 test('each button has a hint of its own, hidden until the pointer is on it', async ($, on) => {
@@ -644,7 +664,8 @@ test('each button has a hint of its own, hidden until the pointer is on it', asy
 
         expect(card).toMatchObject({ type: 'Box', props: { display: 'none', position: 'absolute' }, hover: { display: 'flex' } })
         expect(card.hover?.scope).toBe(undefined)
-        expect(JSON.stringify(card)).toContain(String(button.props!.label))
+        expect(card.props?.flexDirection).toBe('column')
+        expect(card.children!.map(line => line.children)).toEqual(CARDS[String(button.props!.key)]!.map(line => [line]))
         continue
       }
 
