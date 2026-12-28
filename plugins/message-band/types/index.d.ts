@@ -23,13 +23,13 @@ export type Draft = {
   files: string[]
 }
 
-// A button of the menu: its name, the message or slash command it sends, and
+// A quick message: its name, the message or slash command it sends, and
 // the emoji before the name.
 export type QuickItem = { label: string; text: string; icon?: string }
 
 // What is open: the last message in full with the ones before it, the list of
-// drafts, the menu of quick messages, or nothing.
-export type Panel = '' | 'message' | 'drafts' | 'menu'
+// drafts, or nothing.
+export type Panel = '' | 'message' | 'drafts'
 
 // One exchange: what the person wrote and how the answer to it began.
 export type Exchange = { said: string; answered: string }
@@ -53,6 +53,6 @@ export type Naming = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; okArmed: boolean; quick: QuickItem[]; samples: string[]; naming: Naming | null; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
+    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; quick: QuickItem[]; samples: string[]; naming: Naming | null; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
   }
 }

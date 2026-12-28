@@ -4,9 +4,9 @@ import type { Register } from 'claude-code'
 import { isQueued, pressCompact, restCompact } from './compact'
 import { askText, dayOf, oneLine, whenOf } from './logic'
 import { listed } from './tooltip'
-import { MARK_GLYPH, PIN_GLYPH, markSvg, menuGlyph, okGlyph, trayGlyph } from './icons'
-import { closeAny, closePanel, readPanel, togglePanel } from './panel'
-import { buttonLabel, flushQuick, heardQuick, pressOk, quickAnswered, quickCarried, readOk, readQuick, sendQuick, startQuick } from './quick'
+import { MARK_GLYPH, PIN_GLYPH, SEPARATOR, WAIT_GLYPH, markSvg, trayGlyph } from './icons'
+import { closeAny, readPanel, togglePanel } from './panel'
+import { buttonLabel, commandOf, flushQuick, heardQuick, quickAnswered, quickCarried, readQuick, sendQuick, startQuick } from './quick'
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, loadDrafts, pressStash, readDrafts, readNotice, restore } from './stash'
 import { isTyped } from './samples'
@@ -34,7 +34,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
 
-    // The drafts and the menu do not wait on a transcript that cannot be told of.
+    // The drafts and the buttons do not wait on a transcript that cannot be told of.
     await recall($).catch(() => undefined)
     await loadDrafts($)
     // The row starts closed and /compact at rest: a timer or a command of an
@@ -142,7 +142,7 @@ export const register: Register = (on, options) => {
     const last = asks.at(-1)
 
     const drafts = await readDrafts($)
-    // An option set empty leaves no menu.
+    // An option set empty leaves no quick messages.
     const items = await readQuick($)
 
     if (e.props.hasSurvey || (last === undefined && drafts.length === 0 && items.length === 0)) {
@@ -164,7 +164,7 @@ export const register: Register = (on, options) => {
       // Of the buttons that are in the row now.
       const sign = markSvg(
         listed(about, [
-          ...(items.length > 0 ? [`${okGlyph(null)} ${said.ok}`, `${menuGlyph(false)} ${said.quick}`] : []),
+          ...items.map(item => `${buttonLabel(item)} ${commandOf(item.text) === null ? said.sends(item.text) : said.runs(item.text)}`),
           `${trayGlyph(0)} ${said.drafts}`,
           ...(last !== undefined ? [`${PIN_GLYPH} ${said.pin}`] : []),
         ]),
@@ -179,9 +179,8 @@ export const register: Register = (on, options) => {
     const notice = await readNotice($)
     const before = isOpen ? asks.slice(0, -1) : []
     const isPicking = opened === 'drafts'
-    const isMenu = items.length > 0 && opened === 'menu'
     const isWaiting = await isQueued($)
-    const ok = await readOk($)
+    const separator = <Text dimColor>{SEPARATOR}</Text>
 
     return (
       <Box flexDirection="column">
@@ -193,11 +192,23 @@ export const register: Register = (on, options) => {
             ))}
             <Box flexDirection="row" alignItems="center" gap={1}>
               {mark}
-              {items.length === 0 ? null : <Button key="ok" label={okGlyph(ok)} {...bare(ok !== null)} onPress={() => pressOk($)} />}
-              {items.length === 0 ? null : (
-                <Button key="menu" label={menuGlyph(isWaiting)} {...bare(isMenu || isWaiting)} onPress={() => togglePanel($, 'menu')} />
-              )}
+              {items.map((item, i) => {
+                const isCompact = item.text === '/compact'
+                const isLit = isCompact && isWaiting
+
+                return (
+                  <Button
+                    key={isCompact ? 'compact' : `quick-${i}`}
+                    label={isLit ? WAIT_GLYPH : buttonLabel(item)}
+                    {...bare(isLit)}
+                    // /compact has its own hourglass and its own way round a refusal.
+                    onPress={async () => (isCompact ? pressCompact($, await read($, inTurn)) : sendQuick($, i))}
+                  />
+                )
+              })}
+              {items.length === 0 ? null : separator}
               <Button key="stash" label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
+              {last === undefined ? null : separator}
               {last === undefined ? null : <Button key="toggle" label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
             </Box>
           </Box>
@@ -215,21 +226,6 @@ export const register: Register = (on, options) => {
             )}
           </Box>
         </Box>
-        {isMenu ? (
-          <Box key="menu-row" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="sm" rowGap="sm" marginTop="sm" paddingLeft={3}>
-            {items.map((item, i) => (
-              <Button
-                key={item.text === '/compact' ? 'compact' : `quick-${i}`}
-                label={buttonLabel(item)}
-                onPress={async () => {
-                  await closePanel($, 'menu')
-                  // /compact has its own hourglass and its own way round a refusal.
-                  await (item.text === '/compact' ? pressCompact($, await read($, inTurn)) : sendQuick($, i))
-                }}
-              />
-            ))}
-          </Box>
-        ) : null}
         {isPicking
           ? drafts.map(draft => (
               <Box key={`draft-${draft.id}`} flexDirection="row" marginTop="sm" paddingLeft={3}>

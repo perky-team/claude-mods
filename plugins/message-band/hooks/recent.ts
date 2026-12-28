@@ -37,7 +37,7 @@ export async function forget($: EngineInterface) {
   await closePanel($, 'message')
 }
 
-// The person sent a message, typed or by a button of the menu.
+// The person sent a message, typed or by a button of the row.
 // Answers what takes it back, for a message that did not reach Claude.
 export async function noteAsk($: EngineInterface, text: string): Promise<() => Promise<void>> {
   const at = await $.clock.now()

@@ -305,7 +305,7 @@ test('naming that fails keeps no message from Claude and leaves the row and the 
 
   expect((await ui.find({ type: 'Text', text: /· d$/ }))?.text).toBeTruthy()
 
-  for (const key of ['ok', 'menu', 'stash', 'toggle']) {
+  for (const key of ['quick-0', 'stash', 'toggle']) {
     expect(await ui.find({ key })).toBeTruthy()
   }
 

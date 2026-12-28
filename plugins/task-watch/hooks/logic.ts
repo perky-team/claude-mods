@@ -1,10 +1,12 @@
 // The arithmetic and the text of the watch: nothing here touches the engine.
 
-import type { Watched } from '../types'
+import type { Activity, Watched } from '../types'
 
 export type Settings = {
   intervalMs: number
   stallMs: number
+  // How long silence is let pass while the processes wait or work.
+  waitMs: number
   model: string
   language: string
   wake: boolean
@@ -19,6 +21,7 @@ export const readSettings = (options: Readonly<Record<string, unknown>>): Settin
   // Under a minute would spend more on watching than the work is worth.
   intervalMs: Math.max(1, positive(options.intervalMinutes, 5)) * MINUTE,
   stallMs: positive(options.stallMinutes, 10) * MINUTE,
+  waitMs: positive(options.waitMinutes, 60) * MINUTE,
   model: typeof options.model === 'string' && options.model.trim() ? options.model.trim() : 'haiku',
   // `auto`: the language of the person's own messages in the session.
   language: typeof options.language === 'string' && options.language.trim() ? options.language.trim() : 'auto',
@@ -289,6 +292,8 @@ export type Facts = {
   saidAt?: number | null
   // The end of a command's output, or an agent's last words.
   last: string
+  // What a command's processes are at; absent or null for nothing known.
+  activity?: Activity | null
   // Whether `usualMs` is of this very command, or of similar ones.
   usualIsExact?: boolean
   // An agent's latest tool calls, newest last ("Edit src/app.tsx").
@@ -306,6 +311,13 @@ export const nameOf = (watched: { label: string; title?: string }): string => wa
 export const isService = (watched: { kind: string; command: string; service?: boolean }): boolean =>
   watched.kind === 'command' && (watched.service === true || looksLikeService(watched.command))
 
+// What the watcher is told of the processes.
+const AT: Record<Activity, string> = {
+  queue: 'waiting for a lock that another process holds: it stands in a queue and goes on by itself',
+  wait: 'waiting for something elsewhere, with pauses between two looks at it',
+  busy: 'at work: they use the processor, though nothing is written to this output',
+}
+
 export const describe = (facts: Facts): string => {
   const { watched } = facts
   const lines = [
@@ -322,6 +334,7 @@ export const describe = (facts: Facts): string => {
           : formatSpan(facts.usualMs)
     }`,
     ...(facts.silentMs === null ? [] : [`Output last changed: ${formatSpan(facts.silentMs)} ago`]),
+    ...(facts.activity ? [`Its processes: ${AT[facts.activity]}`] : []),
     ...(watched.kind === 'agent' && watched.actedAt ? [`Last activity (its token count grew): ${formatSpan(Math.max(0, watched.startedAt + facts.elapsedMs - watched.actedAt))} ago`] : []),
     ...(facts.actions && facts.actions.length > 0 ? ['Its latest actions, newest last:', ...facts.actions.map(a => `- ${a}`)] : []),
     watched.kind === 'agent' ? 'Its last words:' : 'End of its output:',
@@ -343,13 +356,15 @@ export const systemPrompt = (language: string): string => {
   return [
     'You watch background work for a coding assistant and report on it to the person waiting.',
     'You are given facts about each piece of work: what it is, how long it has run, how long such runs usually take, when its output last changed, and the end of its output.',
-    'Answer with one JSON object and nothing else: {"language": string, "statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
+    'Answer with one JSON object and nothing else: {"language": string, "statuses": {"<Id>": string}, "verdict": "ok" | "suspect", "cause": "error" | "stall" | "", "reason": string, "subject": string, "services": string[], "titles": {"<Id>": string}}.',
     `"language": first, always ${language}.`,
     `"statuses": for each Id, one line, at most 80 characters, ${tongue}: what that work is doing right now and how far along it is, read from its output, such as "3 of 8 suites passed". No preamble, no quotes, no line breaks, no time figures (the row shows those).`,
     '"verdict": "suspect" only when the facts show a problem: errors or failures in the output, the same step or retry repeating, a run far longer than usual, or output that stopped changing where it should not. Work that is simply slow, or quiet while it builds or downloads, is "ok".',
+    'Work whose processes are said to wait or to be at work is healthy however long it is silent or runs: it is "suspect" only on errors or failures in its output.',
+    '"cause": for "suspect", "error" when the output shows errors, failures or the same step repeating, "stall" when it is only silent, slow or longer than usual; empty for "ok".',
     'An agent works through tool calls and may write no words for a long time: one whose latest actions move on and whose last activity is recent is at work, never "suspect" for silence. Judge an agent by its actions and activity, not by how old its last words are.',
     `"reason": empty for "ok"; for "suspect" one short sentence ${tongue} naming what looks wrong.`,
-    '"subject": for "suspect", the Id of the work that looks wrong; otherwise empty.',
+    '"subject": for "suspect", the Id of the work that looks wrong, one with errors before one that is only silent or slow; otherwise empty.',
     '"services": the Ids of the work meant to keep running until stopped, such as a dev server, a file watcher or a log follower. Silence or no end is normal for these: they are "suspect" only on errors in their output.',
     `"titles": for each Id, a short name for that work, at most 40 characters, ${tongue}, such as what a person would call it ("Vite dev server", "release build").`,
   ].join('\n')
@@ -359,6 +374,8 @@ export type Report = {
   // Each piece of work's own line, by its Id.
   statuses: Record<string, string>
   verdict: 'ok' | 'suspect'
+  // Whether it is only the silence or the time that looks wrong.
+  isStall: boolean
   reason: string
   subject: string
   services: string[]
@@ -397,7 +414,7 @@ export const parseReport = (text: string): Report | null => {
       return null
     }
 
-    const { statuses, verdict, reason, subject, services, titles } = parsed as Record<string, unknown>
+    const { statuses, verdict, cause, reason, subject, services, titles } = parsed as Record<string, unknown>
     const lines = textsById(statuses, 100)
 
     if (Object.keys(lines).length === 0) {
@@ -407,6 +424,7 @@ export const parseReport = (text: string): Report | null => {
     return {
       statuses: lines,
       verdict: verdict === 'suspect' ? 'suspect' : 'ok',
+      isStall: cause === 'stall',
       reason: typeof reason === 'string' ? oneLine(reason, 200) : '',
       subject: typeof subject === 'string' ? subject.trim() : '',
       services: Array.isArray(services) ? services.filter((id): id is string => typeof id === 'string') : [],
@@ -418,9 +436,22 @@ export const parseReport = (text: string): Report | null => {
 }
 
 // A task whose output has not changed for the whole stall time, and that has
-// itself run that long. A service may be silent for as long as it likes.
-export const isStalled = (facts: Facts, stallMs: number): boolean =>
-  !isService(facts.watched) && facts.silentMs !== null && facts.silentMs >= stallMs && facts.elapsedMs >= stallMs
+// itself run that long. A service may be silent for as long as it likes; a
+// command whose processes wait or work, for the longer `waitMs`, and the stall
+// time counts anew once they stop: a queue that has just opened is no stall.
+export const isStalled = (facts: Facts, stallMs: number, waitMs: number = stallMs): boolean => {
+  if (isService(facts.watched) || facts.silentMs === null) {
+    return false
+  }
+
+  if (facts.activity) {
+    return facts.silentMs >= Math.max(stallMs, waitMs)
+  }
+
+  const idleMs = facts.watched.activeAt ? facts.watched.startedAt + facts.elapsedMs - facts.watched.activeAt : facts.silentMs
+
+  return Math.min(facts.silentMs, idleMs) >= stallMs && facts.elapsedMs >= stallMs
+}
 
 // When the output last changed: `now` less the silence, or when an agent's
 // last words changed; null when unknown.
@@ -487,8 +518,16 @@ export const actionOf = (use: { tool: string; input: Record<string, unknown> }):
   return on ? `${use.tool} ${on.replace(/\s+/g, ' ').trim().slice(0, 80)}` : use.tool
 }
 
-// The reason a wake-up gives for silence: what the row shows as ⏸.
-export const silentFor = (silentMs: number): string => `silent ${formatShort(silentMs)}`
+const STILL: Record<Activity, string> = {
+  queue: 'still waiting for a lock another process holds',
+  wait: 'still waiting for something elsewhere',
+  busy: 'its processes are at work',
+}
+
+// The reason a wake-up gives for silence: what the row shows as ⏸, and what
+// the processes were at.
+export const silentFor = (silentMs: number, activity?: Activity | null): string =>
+  `silent ${formatShort(silentMs)}${activity ? `, ${STILL[activity]}` : ''}`
 
 // The acknowledge tool's description: how to answer a wake-up, read once the
 // model calls the tool or looks it up, rather than in every wake-up.

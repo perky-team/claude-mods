@@ -1,6 +1,6 @@
 {
   "name": "task-watch",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Watches background commands and agents: a row above the prompt for each piece of work, with a bar against its usual time and a status line written by a small model in your language, and a wake-up for the main model when the work looks stuck or wrong; ordinary commands that run over 30 seconds get a row too",
   "author": {
     "name": "perky-team"
@@ -24,8 +24,14 @@
     "stallMinutes": {
       "type": "number",
       "title": "Silence that counts as stuck (minutes)",
-      "description": "A background command whose output has not changed for this long wakes the main model, whatever the watcher says",
+      "description": "A background command whose output has not changed for this long wakes the main model, unless its processes are seen to wait in a queue, wait for something elsewhere or use the processor (told on Linux and WSL)",
       "default": 10
+    },
+    "waitMinutes": {
+      "type": "number",
+      "title": "Silence let pass while it waits or works (minutes)",
+      "description": "A silent command whose processes wait or work wakes the main model once after this long",
+      "default": 60
     },
     "language": {
       "type": "string",

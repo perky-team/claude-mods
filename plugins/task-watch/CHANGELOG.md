@@ -2,6 +2,16 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.11.0 - 2026-12-28
+
+### Changed
+
+- A silent command that waits as it should no longer wakes Claude. Before it raises silence the mod asks the system what the command's processes are doing. One that waits for a lock another process holds (a queue with `flock`, say), sleeps between two looks at something such as a run in CI, or uses the processor while its output goes to a file, is left alone. The row says `⏳ in a queue` or `⏳ waiting`, and the tooltip says which it is.
+- Such a command wakes Claude once if it stays silent for an hour; the `waitMinutes` option sets how long.
+- The ten minutes of silence count anew once a queue opens.
+- The watcher is told what the processes are doing, and a warning of its own over silence or a long run is dropped for work that waits or is at work. Errors in the output are raised as before.
+- This is told on Linux and WSL. Elsewhere silence alone is judged, as before.
+
 ## 1.10.0 - 2026-12-23
 
 ### Changed

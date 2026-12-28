@@ -154,6 +154,7 @@ test('the options are read with their defaults and floors', async () => {
   expect(readSettings({})).toEqual({
     intervalMs: 5 * MINUTE,
     stallMs: 10 * MINUTE,
+    waitMs: 60 * MINUTE,
     model: 'haiku',
     language: 'auto',
     wake: true,
@@ -161,6 +162,7 @@ test('the options are read with their defaults and floors', async () => {
   expect(readSettings({ intervalMinutes: 0.2, stallMinutes: -3, model: ' ', language: 'Russian', wake: false })).toEqual({
     intervalMs: MINUTE,
     stallMs: 10 * MINUTE,
+    waitMs: 60 * MINUTE,
     model: 'haiku',
     language: 'Russian',
     wake: false,
@@ -265,6 +267,7 @@ test("the watcher's answer is read leniently", async () => {
   expect(parseReport('{"statuses": {"b1": "Compiling, 60% done"}, "verdict": "ok", "reason": ""}')).toEqual({
     statuses: { b1: 'Compiling, 60% done' },
     verdict: 'ok',
+    isStall: false,
     reason: '',
     subject: '',
     services: [],
@@ -273,7 +276,7 @@ test("the watcher's answer is read leniently", async () => {
   expect(parseReport('{"statuses": {"b1": "Dev server up"}, "verdict": "ok", "reason": "", "subject": "", "services": ["b1", 7]}')?.services).toEqual(['b1'])
   expect(
     parseReport('Here you go:\n```json\n{"statuses": {"b1": "Retrying\\nthe upload"}, "verdict": "suspect", "reason": "same error 5 times", "subject": "b1"}\n```'),
-  ).toEqual({ statuses: { b1: 'Retrying the upload' }, verdict: 'suspect', reason: 'same error 5 times', subject: 'b1', services: [], titles: {} })
+  ).toEqual({ statuses: { b1: 'Retrying the upload' }, verdict: 'suspect', isStall: false, reason: 'same error 5 times', subject: 'b1', services: [], titles: {} })
   expect(
     parseReport('{"statuses": {"b1": "Сборка"}, "verdict": "ok", "reason": "", "subject": "", "services": [], "titles": {"b1": "Сборка релиза", "b2": 5, "b3": " "}}')
       ?.titles,

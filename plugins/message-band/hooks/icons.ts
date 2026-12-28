@@ -17,11 +17,11 @@ export const markSvg = (about: string): { source: string; width: number; height:
   height: 18,
 })
 
-// The quick messages. An hourglass while a compaction waits or runs.
-export const menuGlyph = (isWaiting: boolean): string => (isWaiting ? '⏳' : '💬')
+// /compact among the quick messages, while a compaction waits or runs.
+export const WAIT_GLYPH = '⏳'
 
-// The short yes. Pressed once it shows the word that the second press sends.
-export const okGlyph = (armed: string | null): string => (armed === null ? '👌' : `👌 ${armed}`)
+// Between the quick messages, the drafts and the last message.
+export const SEPARATOR = '│'
 
 // The last message in full, with the ones before it.
 export const PIN_GLYPH = '📌'
