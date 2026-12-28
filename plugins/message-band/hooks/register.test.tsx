@@ -709,16 +709,17 @@ test('the mark tells in a tooltip what the row is, in the language of the messag
   // No message yet, so no 📌 in the row, nor in the list.
   expect(await tip()).toEqual([
     'message-band: your last message, drafts and quick messages',
-    '• ▶️ sends “Do it”',
-    '• 💡 sends “Explain it briefly and more simply”',
-    '• 📊 sends “Brief status. Ask me your questions if you have any, and suggest what to do next”',
+    '• 📊 press twice: sends “Brief status. Ask me your questions if you have any, and suggest',
+    'what to do next”',
+    '• 💡 press twice: sends “Explain it briefly and more simply”',
+    '• ▶️ press twice: sends “Do it”',
     '• 📁 sets the text of the prompt box aside, and puts it back',
   ])
   await $.prompt.submit(sent('почини тест'))
   // The small model names the language and puts the words into it.
   await clock.advance(0)
   const ru = wordsIn('ru')
-  expect(await tip()).toEqual([ru.about, `• ▶️ ${ru.sends('Делай')}`, `• 💡 ${ru.sends('Объясни кратко и проще')}`, '• 📊 [ru] sends “Краткий статус. Задай вопросы, если они есть, и предложи, что делать', 'дальше”', `• 📁 ${ru.drafts}`, `• 📌 ${ru.pin}`])
+  expect(await tip()).toEqual([ru.about, '• 📊 [ru] press twice: [ru] sends “Краткий статус. Задай вопросы, если они есть, и предложи,', 'что делать дальше”', `• 💡 ${ru.twice(ru.sends('Объясни кратко и проще'))}`, `• ▶️ ${ru.twice(ru.sends('Делай'))}`, `• 📁 ${ru.drafts}`, `• 📌 ${ru.pin}`])
   await ui.unmount()
 })
 

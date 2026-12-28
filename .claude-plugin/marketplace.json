@@ -10,7 +10,7 @@
     {
       "name": "message-band",
       "source": "./plugins/message-band",
-      "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, quick messages in your language, sent with one press, and a session name that follows the topic"
+      "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, quick messages in your language, sent with two presses, and a session name that follows the topic"
     },
     {
       "name": "usage-band",

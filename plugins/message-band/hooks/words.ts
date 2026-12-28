@@ -8,6 +8,9 @@ export type Words = {
   // What the row is, for the tooltip of its mark.
   about: string
   // What each button of the row does: the app gives a button no tooltip.
+  // Before what a quick message does, at rest and after the first press.
+  twice: (does: string) => string
+  again: (does: string) => string
   sends: (text: string) => string
   runs: (command: string) => string
   drafts: string
@@ -30,6 +33,8 @@ export type Words = {
 // language once, and the words while there is no translation.
 export const ENGLISH = {
   about: 'message-band: your last message, drafts and quick messages',
+  twice: 'press twice: {does}',
+  again: 'press again: {does}',
   sends: 'sends “{text}”',
   runs: 'runs {command}',
   drafts: 'sets the text of the prompt box aside, and puts it back',
@@ -54,6 +59,8 @@ export const wordsOf = (table: Table): Words => {
 
   return {
     about: say('about'),
+    twice: does => say('twice', { does }),
+    again: does => say('again', { does }),
     sends: text => say('sends', { text }),
     runs: command => say('runs', { command }),
     drafts: say('drafts'),

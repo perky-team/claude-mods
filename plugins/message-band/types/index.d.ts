@@ -53,6 +53,6 @@ export type Naming = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; quick: QuickItem[]; samples: string[]; naming: Naming | null; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
+    'message-band': { recent: Recent; panel: Panel; day: string; drafts: Draft[]; notice: string; compactQueued: boolean; inTurn: boolean; quick: QuickItem[]; armed: string; samples: string[]; naming: Naming | null; speech: { code: string; name?: string; table: Readonly<Record<string, string>> | null } }
   }
 }
