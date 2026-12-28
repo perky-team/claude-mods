@@ -583,7 +583,7 @@ test('the first press changes the icon and sends nothing; it waits three seconds
 
     expect(await icons()).toEqual(['📊', '💡', '▶️'])
     await ui.press({ key: 'quick-2' })
-    expect(await icons()).toEqual(['📊', '💡', '👆'])
+    expect(await icons()).toEqual(['📊', '💡', '✅'])
     // Nothing in words asks for the second press.
     expect(await words()).toEqual(atRest)
     await clock.advance(3000)
@@ -596,9 +596,9 @@ test('the first press changes the icon and sends nothing; it waits three seconds
     // Another button is armed instead, for three seconds of its own.
     await clock.advance(2000)
     await ui.press({ key: 'quick-1' })
-    expect(await icons()).toEqual(['📊', '👆', '▶️'])
+    expect(await icons()).toEqual(['📊', '✅', '▶️'])
     await clock.advance(2000)
-    expect(await icons()).toEqual(['📊', '👆', '▶️'])
+    expect(await icons()).toEqual(['📊', '✅', '▶️'])
     await ui.press({ key: 'quick-1' })
     expect(state.submitted.map(sent => sent.text)).toEqual(['Explain it briefly and more simply'])
     expect(await icons()).toEqual(['📊', '💡', '▶️'])
@@ -629,7 +629,7 @@ test('the card of a command says that it runs', { options: { quickMessages: 'Com
   expect(await lines()).toEqual(['/compact', 'Press twice to run', '/cost', 'Press twice to run'])
   await ui.press({ key: 'quick-1' })
   // A button with no icon keeps its name.
-  expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('👆 Cost')
+  expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('✅ Cost')
   await ui.unmount()
 })
 
