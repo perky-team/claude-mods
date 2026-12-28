@@ -577,7 +577,8 @@ test('the first press asks for the second and sends nothing; it waits three seco
     await clock.advance(5000)
 
     const ui = await $.ui.mount({ ...BAND, surface })
-    const asked = async () => (await ui.findAll({ type: 'Text', text: /press again/ })).map(text => text.text)
+    // In the app the button's own card says it too.
+    const asked = async () => [...new Set((await ui.findAll({ type: 'Text', text: /press again/ })).map(text => text.text))]
     const isLit = async (key: string) => (await ui.find({ key }))?.props.plain === undefined
 
     expect(await asked()).toEqual([])
@@ -585,8 +586,9 @@ test('the first press asks for the second and sends nothing; it waits three seco
     expect(await asked()).toEqual(['▶️ press again: sends “Do it”'])
     // A terminal's brackets would move the row under the pointer.
     expect([await isLit('quick-1'), await isLit('quick-2')]).toEqual([false, surface !== 'terminal'])
-    // No hint over it, though the pointer rests on the button.
-    expect(await ui.findAll({ type: 'Text', text: /press twice/ })).toEqual([])
+    // No hint over it, though the pointer rests on the button; the app's cards
+    // of the other buttons stay.
+    expect((await ui.findAll({ type: 'Text', text: /press twice/ })).map(text => text.text.slice(0, 2))).toEqual(surface === 'desktop' ? ['📊', '💡'] : [])
     await clock.advance(3000)
     expect(await asked()).toEqual([])
     expect(await isLit('quick-2')).toBe(false)
@@ -630,6 +632,22 @@ test('each button has a hint of its own, hidden until the pointer is on it', asy
     expect(buttons.map(button => button.props!.key)).toEqual(['quick-0', 'quick-1', 'quick-2', 'stash', 'toggle'])
 
     for (const button of buttons) {
+      if (surface === 'desktop') {
+        // The app floats a card with no scope, in the keyed Box of its button.
+        const own = elements.filter(element => element.type === 'Box' && element.props?.key === `tip-${button.props!.key}`)
+
+        expect(own).toHaveLength(1)
+        expect(own[0]!.children).toHaveLength(2)
+        expect(own[0]!.children![0]).toEqual(button)
+
+        const card = own[0]!.children![1]!
+
+        expect(card).toMatchObject({ type: 'Box', props: { display: 'none', position: 'absolute' }, hover: { display: 'flex' } })
+        expect(card.hover?.scope).toBe(undefined)
+        expect(JSON.stringify(card)).toContain(String(button.props!.label))
+        continue
+      }
+
       const lit = elements.filter(element => element.type === 'Box' && element.hover?.scope === button.props!.key)
 
       expect(button.hover?.scope).toBe(button.props!.key)

@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.1.1 - 2026-12-28
+
+### Fixed
+
+- In the desktop app the hints of the buttons did not show at all. There each is now a card that floats over its button. The terminal keeps them in the row.
+
 ## 2.1.0 - 2026-12-28
 
 ### Added

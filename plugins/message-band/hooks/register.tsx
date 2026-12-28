@@ -171,6 +171,20 @@ export const register: Register = (on, options) => {
       { key: 'stash', text: `${trayGlyph(0)} ${said.drafts}` },
       ...(last !== undefined ? [{ key: 'toggle', text: `${PIN_GLYPH} ${said.pin}` }] : []),
     ]
+    // The desktop app floats a card over its button: one with no `scope`, in a
+    // keyed Box. A group there is lit by a Button only if its hover restyles it.
+    const isFloating = e.surface === 'desktop'
+    const withCard = (key: string, button: ReturnType<typeof Button>) =>
+      isFloating ? (
+        <Box key={`tip-${key}`} flexShrink={0}>
+          {button}
+          <Box position="absolute" display="none" hover={{ display: 'flex' }}>
+            <Text>{hints.find(hint => hint.key === key)?.text ?? ''}</Text>
+          </Box>
+        </Box>
+      ) : (
+        button
+      )
     // After the first press the line says what the second does.
     const asked = hints.find(hint => hint.key === armed)
     let mark = <Text dimColor>{MARK_GLYPH}</Text>
@@ -207,7 +221,8 @@ export const register: Register = (on, options) => {
                 const isQueuedNow = isCompact && isWaiting
                 const key = quickKey(item, i)
 
-                return (
+                return withCard(
+                  key,
                   <Button
                     key={key}
                     hover={{ scope: key }}
@@ -221,13 +236,13 @@ export const register: Register = (on, options) => {
 
                       return isCompact && (await isQueued($)) ? compact() : pressTwice($, key, isCompact ? compact : () => sendQuick($, i))
                     }}
-                  />
+                  />,
                 )
               })}
               {items.length === 0 ? null : separator}
-              <Button key="stash" hover={{ scope: 'stash' }} label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />
+              {withCard('stash', <Button key="stash" hover={{ scope: 'stash' }} label={trayGlyph(drafts.length)} {...bare(isPicking)} onPress={() => pressStash($)} />)}
               {last === undefined ? null : separator}
-              {last === undefined ? null : <Button key="toggle" hover={{ scope: 'toggle' }} label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />}
+              {last === undefined ? null : withCard('toggle', <Button key="toggle" hover={{ scope: 'toggle' }} label={PIN_GLYPH} {...bare(isOpen)} onPress={() => togglePanel($, 'message')} />)}
             </Box>
           </Box>
           <Box flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -247,10 +262,9 @@ export const register: Register = (on, options) => {
                 {isOpen ? last.text : oneLine(last.text)}
               </Text>
             )}
-            {/* A button has no tooltip of its own, and nothing drawn above the band
-                shows. So the hint covers the line beside the buttons while the
+            {/* A terminal draws nothing above the band. So the hint covers the line beside the buttons while the
                 pointer is on one, and moves nothing. */}
-            {(asked ? [] : hints).map(hint => (
+            {(asked || isFloating ? [] : hints).map(hint => (
               <Box
                 key={`hint-${hint.key}`}
                 position="absolute"
