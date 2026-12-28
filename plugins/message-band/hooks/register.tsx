@@ -6,7 +6,7 @@ import { askText, dayOf, oneLine, whenOf } from './logic'
 import { listed } from './tooltip'
 import { MARK_GLYPH, PIN_GLYPH, SEPARATOR, WAIT_GLYPH, markSvg, trayGlyph } from './icons'
 import { closeAny, readPanel, togglePanel } from './panel'
-import { buttonLabel, commandOf, flushQuick, heardQuick, pressTwice, quickAnswered, quickCarried, readArmed, readQuick, sendQuick, startQuick } from './quick'
+import { armedLabel, buttonLabel, commandOf, flushQuick, heardQuick, pressTwice, quickAnswered, quickCarried, readArmed, readQuick, sendQuick, startQuick } from './quick'
 import { forget, noteAsk, readRecent, recall } from './recent'
 import { carryDrafts, draftLabel, loadDrafts, pressStash, readDrafts, readNotice, restore } from './stash'
 import { isTyped } from './samples'
@@ -164,12 +164,18 @@ export const register: Register = (on, options) => {
     const hints = [
       ...items.map((item, i) => {
         const key = quickKey(item, i)
-        const does = commandOf(item.text) === null ? said.sends(item.text) : said.runs(item.text)
+        const isMessage = commandOf(item.text) === null
+        const does = isMessage ? said.sends(item.text) : said.runs(item.text)
 
-        return { key, text: `${buttonLabel(item)} ${key === armed ? said.again(does) : said.twice(does)}` }
+        return {
+          key,
+          text: `${buttonLabel(item)} ${said.twice(does)}`,
+          // A card has room for two lines: what goes, and how.
+          card: [isMessage ? `"${item.text}"` : item.text, isMessage ? said.toSend : said.toRun],
+        }
       }),
-      { key: 'stash', text: `${trayGlyph(0)} ${said.drafts}` },
-      ...(last !== undefined ? [{ key: 'toggle', text: `${PIN_GLYPH} ${said.pin}` }] : []),
+      { key: 'stash', text: `${trayGlyph(0)} ${said.drafts}`, card: [said.drafts] },
+      ...(last !== undefined ? [{ key: 'toggle', text: `${PIN_GLYPH} ${said.pin}`, card: [said.pin] }] : []),
     ]
     // The desktop app floats a card over its button: one with no `scope`, in a
     // keyed Box. A group there is lit by a Button only if its hover restyles it.
@@ -178,15 +184,19 @@ export const register: Register = (on, options) => {
       isFloating ? (
         <Box key={`tip-${key}`} flexShrink={0}>
           {button}
-          <Box position="absolute" display="none" hover={{ display: 'flex' }}>
-            <Text>{hints.find(hint => hint.key === key)?.text ?? ''}</Text>
+          <Box position="absolute" display="none" hover={{ display: 'flex' }} flexDirection="column">
+            {hints
+              .find(hint => hint.key === key)
+              ?.card.map((line, i) => (
+                <Text key={`tip-${key}-${i}`} dimColor={i > 0}>
+                  {line}
+                </Text>
+              ))}
           </Box>
         </Box>
       ) : (
         button
       )
-    // After the first press the line says what the second does.
-    const asked = hints.find(hint => hint.key === armed)
     let mark = <Text dimColor>{MARK_GLYPH}</Text>
 
     if (e.surface !== 'terminal' && 'Svg' in table) {
@@ -226,9 +236,8 @@ export const register: Register = (on, options) => {
                   <Button
                     key={key}
                     hover={{ scope: key }}
-                    label={isQueuedNow ? WAIT_GLYPH : buttonLabel(item)}
-                    // A terminal would put brackets round it and move the row under the pointer.
-                    {...bare(isQueuedNow || (key === armed && e.surface !== 'terminal'))}
+                    label={isQueuedNow ? WAIT_GLYPH : key === armed ? armedLabel(item) : buttonLabel(item)}
+                    {...bare(isQueuedNow)}
                     // /compact has its own hourglass and its own way round a refusal.
                     // While a compaction waits a press only says so: no second one is needed.
                     onPress={async () => {
@@ -249,9 +258,7 @@ export const register: Register = (on, options) => {
             {before.map((ask, i) => (
               <Text key={`before-${i}`} dimColor wrap="truncate-end">{`${whenOf(ask.at, now, language)} · ${oneLine(ask.text)}`}</Text>
             ))}
-            {asked ? (
-              <Text color="warning" wrap="truncate-end">{asked.text}</Text>
-            ) : notice ? (
+            {notice ? (
               <Text color="success" wrap="truncate-end">{`✓ ${notice}`}</Text>
             ) : last === undefined ? (
               // Holds the line that a hint is drawn on.
@@ -264,7 +271,7 @@ export const register: Register = (on, options) => {
             )}
             {/* A terminal draws nothing above the band. So the hint covers the line beside the buttons while the
                 pointer is on one, and moves nothing. */}
-            {(asked || isFloating ? [] : hints).map(hint => (
+            {(isFloating ? [] : hints).map(hint => (
               <Box
                 key={`hint-${hint.key}`}
                 position="absolute"
