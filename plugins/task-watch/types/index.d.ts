@@ -1,3 +1,7 @@
+// What a silent command's processes are doing: waiting for a lock another
+// process holds, waiting for a pause or a run elsewhere, or using the processor.
+export type Activity = 'queue' | 'wait' | 'busy'
+
 // One piece of background work the mod follows.
 export type Watched = {
   kind: 'command' | 'agent'
@@ -27,6 +31,12 @@ export type Watched = {
   outputAt?: number
   // Whether a look found its output file once.
   outputSeen?: boolean
+  // What its processes were at on the last look; absent for nothing known.
+  activity?: Activity | null
+  // When a look last found them at something; 0 or absent for never.
+  activeAt?: number
+  // The processor time they had used by then, in the system's ticks.
+  sample?: { at: number; ticks: number }
   // A short name in the person's language, from the watcher model; absent until it named one.
   title?: string
   // The watcher's line on what it is doing now, in the person's language.

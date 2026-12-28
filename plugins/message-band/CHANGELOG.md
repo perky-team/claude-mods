@@ -2,6 +2,19 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.0.0 - 2026-12-28
+
+### Changed
+
+- The quick messages stand in the row itself, each as its icon, and one press sends one; the 💬 menu is gone. Out of the box there are three: ▶️ "Do it", 💡 "Explain it briefly and more simply" and 📊 "Brief status. Ask me your questions if you have any, and suggest what to do next". Your own `quickMessages` list stays as you set it; an item with no emoji shows its name.
+- The tooltip of the envelope tells what each icon sends.
+- A thin line stands between the quick messages, 📁 and 📌.
+
+### Removed
+
+- 👌, the short "OK" of two presses.
+- `/compact`, "What's next", "Ask me" and "Release" are no longer in the list out of the box. `📦 Compact = /compact` in `quickMessages` brings the first back, hourglass and all.
+
 ## 1.6.0 - 2026-12-25
 
 ### Removed

@@ -557,11 +557,11 @@ test('a survey takes the row; a /clear takes the last message and leaves the but
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(button => button.key)
 
-  expect(await keys()).toEqual(['ok', 'menu', 'stash', 'toggle'])
+  expect(await keys()).toEqual(['quick-0', 'quick-1', 'quick-2', 'stash', 'toggle'])
   await $.session.end({ reason: 'other', sessionId: 's1', resume: {} } as never)
-  expect(await keys()).toEqual(['ok', 'menu', 'stash', 'toggle'])
+  expect(await keys()).toEqual(['quick-0', 'quick-1', 'quick-2', 'stash', 'toggle'])
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: {} } as never)
-  expect(await keys()).toEqual(['ok', 'menu', 'stash'])
+  expect(await keys()).toEqual(['quick-0', 'quick-1', 'quick-2', 'stash'])
   await ui.unmount()
 })
 
@@ -575,6 +575,8 @@ test('the time of yesterday\'s message gains its date with no message sent', asy
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
   expect(await ui.find({ type: 'Text', text: /^15:00 · почини$/ })).toBeTruthy()
+  // A line on each side of the drafts.
+  expect((await ui.findAll({ type: 'Text', text: /^│$/ })).length).toBe(2)
   await clock.advance(10 * 60 * 60 * 1000)
   expect(await ui.find({ type: 'Text', text: /^16 дек, 15:00 · почини$/ })).toBeTruthy()
   await ui.unmount()
@@ -663,19 +665,17 @@ test('one thing is open at a time, its button on a ground of its own', async ($,
   const open = async () => ({
     message: (await ui.find({ type: 'Text', text: /первое/ })) !== undefined,
     drafts: (await ui.find({ key: 'restore-d0' })) !== undefined,
-    menu: (await ui.find({ key: 'compact' })) !== undefined,
-    onGround: (await ui.findAll({ type: 'Button' })).filter(({ key, props }) => ['toggle', 'stash', 'menu'].includes(String(key)) && props.plain !== true).map(({ key }) => key),
+    onGround: (await ui.findAll({ type: 'Button' })).filter(({ key, props }) => ['toggle', 'stash'].includes(String(key)) && props.plain !== true).map(({ key }) => key),
   })
 
-  expect(await open()).toEqual({ message: false, drafts: false, menu: false, onGround: [] })
+  expect(await open()).toEqual({ message: false, drafts: false, onGround: [] })
   await ui.press({ key: 'toggle' })
-  expect(await open()).toEqual({ message: true, drafts: false, menu: false, onGround: ['toggle'] })
+  expect(await open()).toEqual({ message: true, drafts: false, onGround: ['toggle'] })
   await ui.press({ key: 'stash' })
-  expect(await open()).toEqual({ message: false, drafts: true, menu: false, onGround: ['stash'] })
-  await ui.press({ key: 'menu' })
-  expect(await open()).toEqual({ message: false, drafts: false, menu: true, onGround: ['menu'] })
-  await ui.press({ key: 'menu' })
-  expect(await open()).toEqual({ message: false, drafts: false, menu: false, onGround: [] })
+  expect(await open()).toEqual({ message: false, drafts: true, onGround: ['stash'] })
+  await ui.press({ key: 'toggle' })
+  await ui.press({ key: 'toggle' })
+  expect(await open()).toEqual({ message: false, drafts: false, onGround: [] })
   await ui.unmount()
 })
 
@@ -709,15 +709,16 @@ test('the mark tells in a tooltip what the row is, in the language of the messag
   // No message yet, so no 📌 in the row, nor in the list.
   expect(await tip()).toEqual([
     'message-band: your last message, drafts and quick messages',
-    '• 👌 a short yes to Claude: press it twice',
-    '• 💬 quick messages, sent with one press',
+    '• ▶️ sends “Do it”',
+    '• 💡 sends “Explain it briefly and more simply”',
+    '• 📊 sends “Brief status. Ask me your questions if you have any, and suggest what to do next”',
     '• 📁 sets the text of the prompt box aside, and puts it back',
   ])
   await $.prompt.submit(sent('почини тест'))
   // The small model names the language and puts the words into it.
   await clock.advance(0)
   const ru = wordsIn('ru')
-  expect(await tip()).toEqual([ru.about, `• 👌 ${ru.ok}`, `• 💬 ${ru.quick}`, `• 📁 ${ru.drafts}`, `• 📌 ${ru.pin}`])
+  expect(await tip()).toEqual([ru.about, `• ▶️ ${ru.sends('Делай')}`, `• 💡 ${ru.sends('Объясни кратко и проще')}`, '• 📊 [ru] sends “Краткий статус. Задай вопросы, если они есть, и предложи, что делать', 'дальше”', `• 📁 ${ru.drafts}`, `• 📌 ${ru.pin}`])
   await ui.unmount()
 })
 

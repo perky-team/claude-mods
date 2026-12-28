@@ -1,4 +1,4 @@
-// The menu's /compact: asked for once, with an hourglass until it has run.
+// /compact among the quick messages: asked for once, with an hourglass until it has run.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 

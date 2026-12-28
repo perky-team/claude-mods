@@ -13,6 +13,7 @@ import {
   formatShort,
   isStalled,
   isLeftBehind,
+  isService,
   isUnreal,
   labelOf,
   mayAlert,
@@ -36,6 +37,7 @@ import {
   stoppedBy,
 } from './logic'
 import type { Call, Durations, Facts, Settings } from './logic'
+import { probe, seenOf } from './processes'
 import { readLanguage } from './speech'
 
 const watched = atom({ plugin: 'task-watch', key: 'watched' } as const, [])
@@ -345,6 +347,7 @@ async function gather($: EngineInterface, work: Watched, now: number, durations:
     usualMs: null,
     silentMs: null,
     last: '',
+    activity: work.activity ?? null,
   }
 
   const before = work.kind === 'command' ? usual(durations, work.command) : null
@@ -415,11 +418,45 @@ async function findOutputPaths($: EngineInterface, list: readonly Watched[]): Pr
   }
 }
 
+// What the processes of the commands are at, by the system's own word: silence
+// alone does not tell a queue from a hang. Services are not asked about, as
+// their silence is no alarm. With `isRefresh` only the ones last seen waiting
+// are looked at, between the looks: the row says when the wait is over.
+export async function learnActivity($: EngineInterface, isRefresh = false): Promise<void> {
+  const isWanted = (w: Watched): boolean =>
+    w.kind === 'command' && !w.foreground && Boolean(w.outputPath) && !isService(w) && (!isRefresh || w.activity === 'queue' || w.activity === 'wait')
+
+  if (!(await read($, watched)).some(isWanted)) {
+    return
+  }
+
+  const found = await probe($)
+
+  if (found === null) {
+    return
+  }
+
+  const now = await $.clock.now()
+
+  await update($, watched, all =>
+    all.map(w => {
+      if (!isWanted(w)) {
+        return w
+      }
+
+      const { activity, sample } = seenOf(found, w, now)
+
+      return { ...w, activity, ...(sample ? { sample } : {}), ...(activity ? { activeAt: now } : {}) }
+    }),
+  )
+}
+
 // One look at the work: the line rewritten, the main model woken if need be.
 async function check($: EngineInterface, settings: Settings): Promise<void> {
   await syncAgents($)
 
   await findOutputPaths($, await read($, watched))
+  await learnActivity($)
 
   const now = await $.clock.now()
   // A command the main loop waits on has its row and its time alone.
@@ -519,13 +556,15 @@ async function check($: EngineInterface, settings: Settings): Promise<void> {
   const named = report?.verdict === 'suspect'
     ? (looked.find(f => f.watched.id === report.subject) ?? (asked.length === 1 ? (looked.find(f => f.watched.id === asked[0]!.watched.id) ?? null) : null))
     : null
+  // Silence or a long run is no fault of work that waits or is at work.
+  const isExcused = report?.isStall === true && Boolean(named?.activity)
   const wrong = new Map<string, { facts: Facts; why: string; wakeWhy: string }>()
 
-  for (const f of looked.filter(f => isStalled(f, settings.stallMs))) {
-    wrong.set(f.watched.id, { facts: f, why: `⏸ ${formatShort(f.silentMs ?? 0)}`, wakeWhy: silentFor(f.silentMs ?? 0) })
+  for (const f of looked.filter(f => isStalled(f, settings.stallMs, settings.waitMs))) {
+    wrong.set(f.watched.id, { facts: f, why: `⏸ ${formatShort(f.silentMs ?? 0)}`, wakeWhy: silentFor(f.silentMs ?? 0, f.activity) })
   }
 
-  if (named && !wrong.has(named.watched.id)) {
+  if (named && !isExcused && !wrong.has(named.watched.id)) {
     wrong.set(named.watched.id, { facts: named, why: report?.reason || WARN_ONLY, wakeWhy: report?.reason || 'the watcher found it suspicious' })
   }
 

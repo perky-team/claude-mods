@@ -16,8 +16,8 @@ Terminal:
 
 ![message-band in a terminal](plugins/message-band/docs/terminal.png)
 
-- 👌 a short "OK" to Claude: press twice to send it
-- 💬 a menu of quick messages in your language; you can set your own list
+- ▶️ 💡 📊 quick messages, sent with one press, in your language: "Do it", "Explain it briefly and more simply", "Brief status, your questions, and what to do next"
+  - the `quickMessages` option sets your own list; a slash command such as `/compact` can be in it too
 - 📁 drafts: set a thought aside without sending it to Claude, and put it back in the prompt box with one press
   - a draft holds the text alone, without pictures
   - drafts outlive a restart and `/clear`
@@ -59,6 +59,7 @@ Terminal:
 - a row for each background command and agent: what it is doing now, in your language
 - progress and time left, by the command's earlier runs
 - a warning when work is stuck or going wrong, and a signal to Claude to look into it
+  - a command that stands in a queue, waits for CI or is busy without a word is not taken for a stuck one (on Linux and WSL); after an hour of silence Claude is told once
 - the outcome: done, failed or stopped
 - a row too for an ordinary command Claude waits on, once it runs over 30 seconds: its time and progress by earlier runs
 

@@ -18,6 +18,13 @@ export type Words = {
   wrong: (why: string) => string
   silent: (span: string) => string
   suspicious: string
+  // In the row, a word or two each.
+  queued: string
+  waits: string
+  // In the tooltip.
+  atQueue: string
+  atWait: string
+  atWork: string
   now: (status: string) => string
   ended: (ran: string) => string
   stopped: (ran: string) => string
@@ -38,6 +45,11 @@ export const ENGLISH = {
   wrong: 'Looks wrong: {why}',
   silent: 'no new output for {span}',
   suspicious: 'the watcher found it suspicious',
+  queued: 'in a queue',
+  waits: 'waiting',
+  atQueue: 'Stands in a queue: another process holds the lock it needs',
+  atWait: 'Waits for something elsewhere, such as a run in CI, and checks on it from time to time',
+  atWork: 'At work: its processes use the processor',
   now: 'Now: {status}',
   ended: 'Finished without errors, it took {ran}',
   stopped: 'Stopped, it ran for {ran}',
@@ -61,6 +73,11 @@ export const wordsOf = (table: Table): Words => {
     wrong: why => say('wrong', { why }),
     silent: span => say('silent', { span }),
     suspicious: say('suspicious'),
+    queued: say('queued'),
+    waits: say('waits'),
+    atQueue: say('atQueue'),
+    atWait: say('atWait'),
+    atWork: say('atWork'),
     now: status => say('now', { status }),
     ended: ran => say('ended', { ran }),
     stopped: ran => say('stopped', { ran }),

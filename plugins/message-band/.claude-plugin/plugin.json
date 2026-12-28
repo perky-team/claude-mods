@@ -1,7 +1,7 @@
 {
   "name": "message-band",
-  "version": "1.6.0",
-  "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, a menu of quick messages and commands in your language, and a session name that follows the topic",
+  "version": "2.0.0",
+  "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, quick messages in your language, sent with one press, and a session name that follows the topic",
   "author": { "name": "perky-team" },
   "license": "MIT",
   "repository": "https://github.com/perky-team/claude-mods",
@@ -10,8 +10,8 @@
     "quickMessages": {
       "type": "string",
       "title": "Quick messages",
-      "description": "The buttons of the 💬 menu, each as name = message, with a semicolon between them: 📊 Status = Brief status; Compact = /compact. An emoji before the name is its icon. A message is put into the language you write in and may stand without a name; a slash command runs as typed",
-      "default": "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
+      "description": "The buttons at the start of the row, each as name = message, with a semicolon between them: 📊 Status = Brief status; 📦 Compact = /compact. An emoji before the name is what the button shows; without one it shows the name. One press sends the message, put into the language you write in; a slash command runs as typed. Empty leaves no such buttons",
+      "default": "▶️ Go = Do it; 💡 Simpler = Explain it briefly and more simply; 📊 Status = Brief status. Ask me your questions if you have any, and suggest what to do next"
     },
     "nameEvery": {
       "type": "number",

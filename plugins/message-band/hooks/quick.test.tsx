@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { OK_WAIT_MS, buttonLabel, commandOf, okOf, parseButtons, quickItems, withWords } from './quick'
+import { buttonLabel, commandOf, parseButtons, quickItems, withWords } from './quick'
 import { scriptOf } from './language'
 import { NAME_SYSTEM } from './speech'
 import { ENGLISH, wordsOf } from './words'
@@ -11,6 +11,10 @@ const BAND = {
   component: 'AbovePrompt',
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 120, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
+
+// A list of the person's own, which the small model translates.
+const LIST = "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
+const OWN_LIST = { options: { quickMessages: LIST } }
 
 type On = Parameters<typeof mock.clock>[0]
 
@@ -119,32 +123,24 @@ const haiku = (e: { system?: unknown; prompt?: unknown }): string | null => {
 // The words a language gets from that translation.
 const wordsIn = (code: string) => wordsOf(Object.fromEntries(Object.entries(ENGLISH).map(([key, text]) => [key, marked(code, text)])))
 
-// The labels of the menu's buttons, as a desktop shows them.
-const menu = async ($: Engine): Promise<string[]> => {
+// What the mark's tooltip says of each button, as a desktop shows it.
+const tips = async ($: Engine): Promise<string[]> => {
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-
-  // The menu stays open from an earlier look.
-  if ((await ui.find({ key: 'quick-0' })) === undefined && (await ui.find({ key: 'quick-1' })) === undefined) {
-    await ui.press({ key: 'menu' })
-  }
-
-  const labels: string[] = []
-
-  for (const key of ['compact', ...Array.from({ length: 8 }, (_, n) => `quick-${n}`)]) {
-    const label = (await ui.find({ key }))?.props.label
-
-    if (typeof label === 'string') {
-      labels.push(label.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, ''))
-    }
-  }
+  const source = String((await ui.find({ type: 'Svg' }))?.props.source)
 
   await ui.unmount()
 
-  return labels
+  const said = /<title>(.*?)<\/title>/
+    .exec(source)![1]!
+    .replace(/[\u2007\u2800\u202F]/g, '')
+    .replaceAll('\u2011', '-')
+    .replaceAll('\u00A0', ' ')
+
+  return [...said.matchAll(/“([^”]*)”/g)].map(found => found[1]!)
 }
 
 test('the option is a list of names and messages; a message may stand alone', async () => {
-  expect(quickItems(undefined).map(item => item.label)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
+  expect(quickItems(undefined).map(item => [item.icon, item.label])).toEqual([['▶️', 'Go'], ['💡', 'Simpler'], ['📊', 'Status']])
   expect(quickItems(' a ;; Run it = npm test --x=5\n-y; set x=5 ; B = a')).toEqual([{ label: 'a', text: 'a' }, { label: 'Run it', text: 'npm test --x=5 -y' }, { label: 'set x=5', text: 'set x=5' }])
   expect(quickItems('  ')).toEqual([])
   expect(quickItems('please run every test in the repository')[0]?.label).toBe('please run every test in the…')
@@ -157,7 +153,7 @@ test('the alphabet most of a text is in', () => {
   expect(scriptOf('123')).toBe('')
 })
 
-test('an emoji before a name is its icon, which a translation keeps', async () => {
+test('an emoji before a name is its icon, which a translation keeps and the button shows alone', async () => {
   const items = quickItems('📊 Status = Brief status; 🗜️Pack = pack it; 👩‍💻 Dev = be a developer; 🚀 = ship it; go 🚀')
 
   expect(items).toEqual([
@@ -167,7 +163,7 @@ test('an emoji before a name is its icon, which a translation keeps', async () =
     { label: '🚀', text: 'ship it' },
     { label: 'go 🚀', text: 'go 🚀' },
   ])
-  expect(withWords(items, ['a', 'b', 'c', 'd', 'e'].map(text => ({ label: text, text })))?.map(buttonLabel)).toEqual(['📊 a', '🗜️ b', '👩‍💻 c', '🚀', 'e'])
+  expect(withWords(items, ['a', 'b', 'c', 'd', 'e'].map(text => ({ label: text, text })))?.map(buttonLabel)).toEqual(['📊', '🗜️', '👩‍💻', '🚀', 'e'])
 })
 
 test('an answer that has not one button for each message is not taken', async () => {
@@ -186,7 +182,7 @@ test('an answer that has not one button for each message is not taken', async ()
   expect(withWords(items, parseButtons('sorry'))).toBe(null)
 })
 
-test('the menu has the messages in the person\'s language; a pick sends one as their words', async ($, on) => {
+test('the row has the messages in the person\'s language; a press sends one as their words', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
   const state = engine(on, ['сделай аудит сперва', 'да', 'Brief status'])
@@ -206,12 +202,9 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
     state.submitted.length = 0
     const ui = await $.ui.mount({ ...BAND, surface })
 
-    expect(await ui.find({ key: 'quick-1' })).toBeUndefined()
-    await ui.press({ key: 'menu' })
-    expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('📊 Статус')
-    expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦 Compact')
-    expect((await ui.find({ key: 'quick-4' }))?.props.label).toBe('💡 Проще')
-    expect((await ui.find({ key: 'quick-5' }))?.props.label).toBe('🚀 Релиз')
+    expect((await ui.find({ key: 'quick-1' }))?.props.label).toBe('📊')
+    expect((await ui.find({ key: 'compact' }))?.props.label).toBe('📦')
+    expect((await ui.find({ key: 'quick-5' }))?.props.label).toBe('🚀')
     expect(state.submitted).toEqual([])
     await ui.press({ key: 'quick-2' })
     expect(state.submitted).toEqual([{ text: 'что дальше?', asUser: true }])
@@ -219,9 +212,7 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
     // It stands in the row as the person's last message.
     await clock.advance(10)
     expect(await ui.find({ type: 'Text', text: /^\d\d:\d\d · что дальше\?$/ })).toBeTruthy()
-    expect(await ui.find({ key: 'quick-1' })).toBeUndefined()
     // Again at once is the same click twice.
-    await ui.press({ key: 'menu' })
     await ui.press({ key: 'quick-2' })
     expect(state.submitted.length).toBe(1)
     await clock.advance(2000)
@@ -229,51 +220,62 @@ test('the menu has the messages in the person\'s language; a pick sends one as t
   }
 })
 
-test('the short yes goes with the second press; one alone sends nothing and passes', async ($, on) => {
+test('the three messages out of the box are in Russian and in English with no request; one press sends one', async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on)
-  // An earlier "OK" of the button's own is too short to tell the language by.
-  const state = engine(on, ['сделай аудит сперва', 'OK', 'Ок'])
+  const store = new Map<string, unknown>()
+
+  on('store.get', (_, e) => ({ value: store.get(e.key) }) as never)
+  on('store.set', (_, e) => (store.set(e.key, (e as { value: unknown }).value), { value: undefined }) as never)
+
+  const state = engine(on)
+  const russian = ['Делай', 'Объясни кратко и проще', 'Краткий статус. Задай вопросы, если они есть, и предложи, что делать дальше']
+  const english = ['Do it', 'Explain it briefly and more simply', 'Brief status. Ask me your questions if you have any, and suggest what to do next']
+  const say = async (text: string) => {
+    await $.prompt.submit({ text, origin: { kind: 'composer' }, wait: false } as never)
+    await clock.advance(10)
+  }
 
   await $.session.start(START)
   await clock.advance(10)
-  expect(state.named[0]).toContain('сделай')
-  expect(state.named[0]).not.toContain('«OK»')
-  expect(state.named[0]).not.toContain('«Ок»')
-  expect(['ru', 'uk', 'en', 'de', 'es'].map(okOf)).toEqual(['Ок', 'Ок', 'OK', 'OK', 'OK'])
+  expect(await tips($)).toEqual(english)
+  await say('почему падает сборка')
+  expect(await tips($)).toEqual(russian)
+  // The next session opens with them.
+  expect(store.get('quick')).toMatchObject({ code: 'ru', buttons: russian.map(text => ({ text })) })
 
-  for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  for (const [i, text] of russian.entries()) {
     state.submitted.length = 0
-    const ui = await $.ui.mount({ ...BAND, surface })
-    const button = async () => {
-      const props = (await ui.find({ key: 'ok' }))?.props
-
-      return [props?.label, props?.plain === true]
-    }
-
-    expect(await button()).toEqual(['👌', true])
-    // Pressed once it asks, on a ground of its own, and passes by itself.
-    await ui.press({ key: 'ok' })
-    expect(await button()).toEqual(['👌 Ок', false])
-    await clock.advance(OK_WAIT_MS)
-    expect(await button()).toEqual(['👌', true])
-    // So a press after that is a first one again.
-    await ui.press({ key: 'ok' })
-    expect(state.submitted).toEqual([])
-    await clock.advance(OK_WAIT_MS - 100)
-    await ui.press({ key: 'ok' })
-    expect(state.submitted).toEqual([{ text: 'Ок', asUser: true }])
-    expect(await button()).toEqual(['👌', true])
-    // The wait of an earlier press does not end that of a later one.
-    await ui.press({ key: 'ok' })
-    await clock.advance(200)
-    expect(await button()).toEqual(['👌 Ок', false])
-    await clock.advance(OK_WAIT_MS)
-    await ui.unmount()
+    await clock.advance(2000)
+    await ui.press({ key: `quick-${i}` })
+    expect(state.submitted).toEqual([{ text, asUser: true }])
   }
+
+  await ui.unmount()
+
+  for (const text of ['please run every test in the repository', 'and tell me about all of them, one by one', 'then go on with the work you had planned', 'and write the changelog for the release', 'and check the README once more as well']) {
+    await say(text)
+  }
+
+  expect(await tips($)).toEqual(english)
+  expect(state.asked).toEqual([])
 })
 
-test('while Claude works the message joins the running turn; unread at its end, it is sent', async ($, on) => {
+test('any other language is asked of the small model', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  const state = engine(on, ['чому падає збірка', 'і запусти тести ще раз'])
+
+  state.reply = JSON.stringify({ buttons: ['Роби', 'Поясни простіше', 'Статус'].map(text => ({ label: text, text })) })
+  await $.session.start(START)
+  await clock.advance(10)
+  expect(state.asked).toHaveLength(1)
+  expect(state.systems[0]).toContain('into Ukrainian.')
+  expect(await tips($)).toEqual(['Роби', 'Поясни простіше', 'Статус'])
+})
+
+test('while Claude works the message joins the running turn; unread at its end, it is sent', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
   const state = engine(on, ['сделай аудит сперва'])
@@ -293,7 +295,6 @@ test('while Claude works the message joins the running turn; unread at its end, 
 
   // The next request of the turn answers it: nothing more is sent.
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   expect(state.noted.length).toBe(1)
   expect(state.noted[0]).toContain('«статус кратко»')
@@ -309,7 +310,6 @@ test('while Claude works the message joins the running turn; unread at its end, 
   // person's own message.
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   await step('a1')
   await $.turn.complete({ ...DONE, turnId: 't' })
@@ -326,7 +326,6 @@ test('while Claude works the message joins the running turn; unread at its end, 
   said = ''
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   await step()
   said = 'all done'
@@ -339,7 +338,6 @@ test('while Claude works the message joins the running turn; unread at its end, 
   state.submitted.length = 0
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   await $.turn.complete({ ...DONE, isAborted: true, turnId: 't' } as never)
   await clock.advance(10)
@@ -350,7 +348,6 @@ test('while Claude works the message joins the running turn; unread at its end, 
   state.submitted.length = 0
   await clock.advance(5000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   expect(state.submitted.map(s => s.text)).toEqual(['статус кратко'])
   await ui.unmount()
@@ -366,7 +363,6 @@ test('a quick message that is refused says so, and is not shown as sent', async 
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   await clock.advance(10)
   expect(state.toasts).toEqual(['Not sent: a hook said no'])
@@ -374,7 +370,7 @@ test('a quick message that is refused says so, and is not shown as sent', async 
   await ui.unmount()
 })
 
-test('what is written over Remote Control tells the language too', async ($, on) => {
+test('what is written over Remote Control tells the language too', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
   const state = engine(on)
@@ -385,48 +381,50 @@ test('what is written over Remote Control tells the language too', async ($, on)
   expect(state.asked.length).toBe(1)
 })
 
-test('another language is asked for once; the last translation opens the next session', async ($, on) => {
+test('another language is asked for once; the last translation opens the next session', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { quick: { source: quickItems(undefined), buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
+  mock.store(on, { quick: { source: quickItems(LIST), buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
   const state = engine(on)
 
   await $.session.start(START)
   await clock.advance(10)
   expect(state.asked.length).toBe(0)
-  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'menu' })
-  const labels = async () => [(await ui.find({ key: 'quick-1' }))?.props.label, (await ui.find({ key: 'quick-2' }))?.props.label]
+  const labels = async () => (await tips($)).slice(0, 2)
   const say = async (text: string) => {
     await $.prompt.submit({ text, origin: { kind: 'composer' }, wait: false } as never)
     await clock.advance(10)
   }
 
-  expect(await labels()).toEqual(['📊 статус', '🧭 дальше?'])
+  expect(await labels()).toEqual(['статус', 'дальше?'])
   await say('почему падает сборка')
-  expect(await labels()).toEqual(['📊 Статус', '🧭 Дальше'])
+  expect(await labels()).toEqual(['статус кратко', 'что дальше?'])
   await say('прогони тесты ещё раз')
   await say('ok')
   expect(state.asked.length).toBe(1)
 
-  // In English the menu has its own words back, with no request.
+  // A list of the person's own is asked for in English too: it may be in any language.
+  const russian = state.reply
+
+  state.reply = JSON.stringify({ buttons: ['Status', 'Next', 'Ask', 'Simpler', 'Release'].map(text => ({ label: text, text })) })
   for (const text of ['please run every test in the repository', 'and tell me about all of them, one by one', 'then go on with the work you had planned', 'and write the changelog for the release', 'and check the README once more as well']) {
     await say(text)
   }
 
-  expect(await labels()).toEqual(['📊 Status', "🧭 What's next"])
-  expect(state.asked.length).toBe(1)
+  expect(await labels()).toEqual(['Status', 'Next'])
+  expect(state.asked.length).toBe(2)
 
-  // And Russian again from the store.
+  // The store keeps the last language alone, so Russian is asked for again.
+  state.reply = russian
+
   for (const text of ['теперь снова по-русски, пожалуйста', 'и проверь ещё раз все тесты', 'потом обнови журнал изменений', 'и посмотри README ещё раз', 'и выпусти новую версию']) {
     await say(text)
   }
 
-  expect(await labels()).toEqual(['📊 Статус', '🧭 Дальше'])
-  expect(state.asked.length).toBe(1)
-  await ui.unmount()
+  expect(await labels()).toEqual(['статус кратко', 'что дальше?'])
+  expect(state.asked.length).toBe(3)
 })
 
-test('a failed translation leaves the menu, and the next message asks again; one done is not asked again', { options: { quickMessages: 'Go on = go on please; Check = check it' } }, async ($, on) => {
+test('a failed translation leaves the messages, and the next message asks again; one done is not asked again', { options: { quickMessages: 'Go on = go on please; Check = check it' } }, async ($, on) => {
   const clock = mock.clock(on)
   // With no store to keep it in, this session's own translation stands.
   on('store.get', () => {
@@ -441,12 +439,12 @@ test('a failed translation leaves the menu, and the next message asks again; one
   await $.session.start(START)
   await clock.advance(10)
   expect(state.asked.length).toBe(1)
-  expect(await menu($)).toEqual(['Go on', 'Check'])
+  expect(await tips($)).toEqual(['go on please', 'check it'])
   state.reply = '{"buttons": [{"label": "Дальше", "text": "продолжай"}, {"label": "Проверь", "text": "проверь это"}]}'
   await $.prompt.submit({ text: 'и прогони тесты', origin: { kind: 'composer' }, wait: false } as never)
   await clock.advance(10)
   expect(state.asked.length).toBe(2)
-  expect(await menu($)).toEqual(['Дальше', 'Проверь'])
+  expect(await tips($)).toEqual(['продолжай', 'проверь это'])
   await $.prompt.submit({ text: 'и собери релиз', origin: { kind: 'composer' }, wait: false } as never)
   await clock.advance(10)
   expect(state.asked.length).toBe(2)
@@ -465,38 +463,35 @@ test('a slash command in the list runs as typed, with its arguments', { options:
 
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-0' })
   expect(ran).toEqual(['review the diff'])
   expect(state.submitted).toEqual([])
   // During a turn it waits for the turn's end, and says so.
   await clock.advance(2000)
   await $.turn.start({ text: 'go', turnId: 't' })
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-0' })
   expect(state.toasts).toEqual(['/review the diff will run when this turn ends'])
-  // Only what the option names: no /compact here.
-  await ui.press({ key: 'menu' })
+  // Only what the option names: no /compact here. An item with no icon shows its name.
+  expect((await ui.find({ key: 'quick-0' }))?.props.label).toBe('Review')
   expect(await ui.find({ key: 'compact' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('an empty option leaves the row without the button', { options: { quickMessages: '' } }, async ($, on) => {
+test('an empty option leaves the row without the buttons', { options: { quickMessages: '' } }, async ($, on) => {
   mock.clock(on)
   mock.store(on)
   const state = engine(on, ['сделай аудит сперва'])
 
   await $.session.start(START)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await ui.find({ key: 'menu' })).toBeUndefined()
-  expect(await ui.find({ key: 'ok' })).toBeUndefined()
+  expect(await ui.find({ key: 'quick-0' })).toBeUndefined()
   expect(state.asked).toEqual([])
   // Nothing sent and nothing set aside: no row at all.
   expect(await ui.find({ key: 'stash' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('a language named while the model is asked is taken up once it answers', async ($, on) => {
+test('a language named while the model is asked is taken up once it answers', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
   const stored = new Map<string, unknown>()
 
@@ -520,19 +515,23 @@ test('a language named while the model is asked is taken up once it answers', as
   }
 
   // One question at a time; the language named meanwhile is taken up once
-  // it ends: English, the menu's own words.
+  // it ends.
   expect(state.asked).toHaveLength(1)
+  state.reply = JSON.stringify({ buttons: ['a', 'b', 'c', 'd', 'e'].map(text => ({ label: text, text })) })
+  const kept = () => (stored.get('quick') as { code: string; buttons: { text: string }[] })
+
   answer()
   await clock.advance(10)
-  expect(state.asked).toHaveLength(1)
-  expect(await menu($)).toEqual(['Compact', 'Status', "What's next", 'Ask me', 'Simpler', 'Release'])
-  expect(stored.get('quick')).toMatchObject({ code: 'ru' })
-  expect((stored.get('quick') as { buttons: { text: string }[] }).buttons.map(button => button.text)).toEqual(['статус кратко', 'что дальше?', 'задавай мне вопросы, если есть', 'объясни проще', 'сделай релиз'])
+  expect(state.asked).toHaveLength(2)
+  expect(state.systems[1]).toContain('into English.')
+  expect(await tips($)).toEqual(['a', 'b', 'c', 'd', 'e'])
+  expect(kept().code).toBe('en')
+  expect(kept().buttons.map(button => button.text)).toEqual(['a', 'b', 'c', 'd', 'e'])
 })
 
-test('the language of another session comes with its menu from the store; a word of no language asks nothing', async ($, on) => {
+test('the language of another session comes with its messages from the store; a word of no language asks nothing', OWN_LIST, async ($, on) => {
   const clock = mock.clock(on)
-  mock.store(on, { samples: ['почини тест'], quick: { source: quickItems(undefined), code: 'ru', buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
+  mock.store(on, { samples: ['почини тест'], quick: { source: quickItems(LIST), code: 'ru', buttons: ['статус', 'дальше?', 'вопросы?', 'проще', 'релиз'].map(text => ({ label: text, text })) } })
   const state = engine(on)
 
   await $.session.start(START)
@@ -540,7 +539,7 @@ test('the language of another session comes with its menu from the store; a word
   await $.prompt.submit({ text: 'ok', origin: { kind: 'composer' }, wait: false } as never)
   await clock.advance(10)
   expect(state.asked).toEqual([])
-  expect((await menu($))[1]).toBe('статус')
+  expect((await tips($))[0]).toBe('статус')
 })
 
 test('a quick message that fails says why', async ($, on) => {
@@ -553,7 +552,6 @@ test('a quick message that fails says why', async ($, on) => {
 
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'menu' })
   await ui.press({ key: 'quick-1' })
   await clock.advance(10)
   expect(state.toasts).toHaveLength(1)

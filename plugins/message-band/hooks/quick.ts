@@ -1,5 +1,5 @@
-// The items of the button's menu: short texts the person sends with a
-// click, put into the language they write in.
+// The quick messages, each a button of the row: short texts the person sends
+// with one press, put into the language they write in.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
@@ -8,11 +8,19 @@ import { noteOf, oneLine } from './logic'
 import { ownWords } from './language'
 import { noteAsk } from './recent'
 import { loadSamples, remember } from './samples'
-import { isEnglish, readCode, readLanguage } from './speech'
+import { isEnglish, readLanguage } from './speech'
 import { learnWords, wordsFor } from './words'
 
 export const QUICK_DEFAULT =
-  "📦 Compact = /compact; 📊 Status = Brief status; 🧭 What's next = What's next?; ❓ Ask me = Ask me questions if you have any; 💡 Simpler = Explain it more simply; 🚀 Release = Make the release"
+  '▶️ Go = Do it; 💡 Simpler = Explain it briefly and more simply; 📊 Status = Brief status. Ask me your questions if you have any, and suggest what to do next'
+
+// The same three in Russian, as they were first asked for: a small model has
+// "Сделай это" for the first. English needs none, any other language is asked for.
+const RUSSIAN = [
+  { label: 'Делай', text: 'Делай' },
+  { label: 'Проще', text: 'Объясни кратко и проще' },
+  { label: 'Статус', text: 'Краткий статус. Задай вопросы, если они есть, и предложи, что делать дальше' },
+]
 
 // A button as wide as a long message would push the others off the row.
 const LABEL_LIMIT = 30
@@ -28,8 +36,9 @@ const iconedName = (name: string): { label: string; icon?: string } => {
   return found ? { icon: found[1]!, label: found[2]! } : { label: name }
 }
 
-// What the button shows.
-export const buttonLabel = (item: QuickItem): string => (item.icon ? `${item.icon} ${item.label}` : item.label)
+// What the button shows: its icon alone, so several fit in the row, or its name
+// where it has none.
+export const buttonLabel = (item: QuickItem): string => item.icon ?? item.label
 
 // The option's items, a semicolon between them, each `name =
 // message`: the button's label and what it sends. A message with no name is its own. The
@@ -121,34 +130,21 @@ const shown = atom({ plugin: 'message-band', key: 'quick' } as const, quickItems
 const inTurn = atom({ plugin: 'message-band', key: 'inTurn' } as const, false)
 const STORE = 'quick'
 
-// The short yes, in the letters of the language: no model is asked for it.
-const OK = 'OK'
-const OK_CYRILLIC = 'Ок'
-export const okOf = (code: string): string => (/^(ru|uk|be|bg|sr|mk|kk|ky|mn|tg)\b/i.test(code) ? OK_CYRILLIC : OK)
-
-// Whether the button was pressed once and waits for the second press.
-const okArmed = atom({ plugin: 'message-band', key: 'okArmed' } as const, false)
-// How long it waits.
-export const OK_WAIT_MS = 3000
-
 // A double click is one message.
 const AGAIN_MS = 1500
 
-// The items as the menu shows them now.
+// The items as the row shows them now.
 export async function readQuick($: EngineInterface): Promise<QuickItem[]> {
   return await read($, shown)
 }
 
 // What this load of the mod holds; a session that starts again begins anew.
 let source: QuickItem[] = []
-// The language the menu shows its messages in, by code; empty for none known.
+// The language the row has its messages in, by code; empty for none known.
 let shownCode = ''
 let asking = false
 let isAskedAgain = false
 let sentAt = -Infinity
-// When the button of the short yes was pressed first; kept here, as two quick
-// presses may both come before the row is drawn again.
-let okAt = -Infinity
 // A message handed to the running turn and not yet answered.
 let waiting: string | null = null
 // Whether a request has carried it.
@@ -174,6 +170,11 @@ async function submit($: EngineInterface, text: string): Promise<void> {
 
 type Stored = { source?: unknown; code?: unknown; buttons?: unknown } | null | undefined
 
+// What the next session opens with, until its language is named.
+async function keep($: EngineInterface, code: string, items: readonly QuickItem[]): Promise<void> {
+  await $.store.set(STORE, { source, code, buttons: items.filter(item => commandOf(item.text) === null) }).catch(() => undefined)
+}
+
 // The messages follow the language the mod's words are in: the translation the
 // store keeps for these texts in it, else one asked for now. A call while one
 // runs is taken up once it ends.
@@ -190,17 +191,20 @@ async function translate($: EngineInterface): Promise<void> {
     const language = await readLanguage($)
     const messages = source.filter(item => commandOf(item.text) === null)
 
-    // Until a language is named the menu stays as it opened.
+    // Until a language is named the messages stay as they began.
     if (language === null || messages.length === 0 || language.code === shownCode) {
       return
     }
 
     const { code, name } = language
 
-    // The menu's own English needs no translation into English.
-    if (isEnglish(code) && JSON.stringify(source) === JSON.stringify(quickItems(undefined))) {
+    // The mod's own messages have their words here, with no request.
+    const own = JSON.stringify(source) !== JSON.stringify(quickItems(undefined)) ? null : isEnglish(code) ? source : /^ru\b/.test(code) ? withWords(source, RUSSIAN) : null
+
+    if (own !== null) {
       shownCode = code
-      await update($, shown, () => source)
+      await update($, shown, () => own)
+      await keep($, code, own)
 
       return
     }
@@ -228,7 +232,7 @@ async function translate($: EngineInterface): Promise<void> {
     if (items !== null) {
       shownCode = code
       await update($, shown, () => items)
-      await $.store.set(STORE, { source, code, buttons: items.filter(item => commandOf(item.text) === null) }).catch(() => undefined)
+      await keep($, code, items)
     }
   } catch {
     // No model to ask: the texts stay as they are.
@@ -242,7 +246,7 @@ async function translate($: EngineInterface): Promise<void> {
   }
 }
 
-// The words of the mod, then the menu, follow the language of the messages.
+// The words of the mod, then the messages, follow the language of the messages.
 export async function learnQuick($: EngineInterface): Promise<void> {
   await learnWords($)
   await translate($)
@@ -254,16 +258,14 @@ export async function startQuick($: EngineInterface, option: unknown): Promise<v
   source = quickItems(option)
   shownCode = ''
   sentAt = -Infinity
-  okAt = -Infinity
   waiting = null
-  await update($, okArmed, () => false)
 
   const stored = (await $.store.get(STORE).catch(() => null)) as Stored
   const kept = JSON.stringify(stored?.source) === JSON.stringify(source) ? withWords(source, stored?.buttons) : null
 
   await update($, shown, () => kept ?? source)
 
-  // A message this menu sent is in the language the menu had, not a sign of
+  // A message a button sent is in the language the row had, not a sign of
   // the person's.
   const sent = new Set([...source, ...(kept ?? [])].map(item => item.text))
 
@@ -281,36 +283,7 @@ export async function heardQuick($: EngineInterface, text: string): Promise<void
   $.clock.after(0, () => learnQuick($))
 }
 
-// The word the button asks to confirm; null while it is at rest.
-export async function readOk($: EngineInterface): Promise<string | null> {
-  return (await read($, okArmed)) ? okOf(await readCode($)) : null
-}
-
-// The first press arms the button, the second within three seconds sends the
-// short yes: it may start work, so a stray press sends nothing.
-export async function pressOk($: EngineInterface): Promise<void> {
-  const now = await $.clock.now()
-
-  if (now - okAt < OK_WAIT_MS) {
-    okAt = -Infinity
-    await update($, okArmed, () => false)
-    await send($, okOf(await readCode($)))
-
-    return
-  }
-
-  okAt = now
-  await update($, okArmed, () => true)
-  $.clock.after(OK_WAIT_MS, async () => {
-    // A later press has its own wait.
-    if (okAt === now) {
-      okAt = -Infinity
-      await update($, okArmed, () => false)
-    }
-  })
-}
-
-// Sends one of the menu's messages, or runs its command.
+// Sends one of the messages, or runs its command.
 export async function sendQuick($: EngineInterface, index: number): Promise<void> {
   const text = (await read($, shown))[index]?.text
 

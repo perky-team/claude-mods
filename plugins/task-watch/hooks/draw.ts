@@ -38,6 +38,8 @@ export type Row = {
   progress: Progress | null
   // The time part: "11m / ~27m · ⏳16m", "1h 20m", "26m · exit 1".
   time: string
+  // That it stands in a queue or waits, in a word or two; empty otherwise.
+  wait: string
   // The watcher's line on what it is doing now.
   status: string
   // Why it looks wrong; empty when it does not.
@@ -75,6 +77,10 @@ export const explain = (work: Watched, now: number, words: Words = ENGLISH_WORDS
     )
   }
 
+  if (work.activity) {
+    lines.push({ queue: words.atQueue, wait: words.atWait, busy: words.atWork }[work.activity])
+  }
+
   if (work.warn) {
     const silent = /^⏸ (.+)$/.exec(work.warn)?.[1]
 
@@ -102,6 +108,7 @@ export const rowOf = (work: Watched, now: number, words: Words = ENGLISH_WORDS):
     name,
     progress,
     time: progress?.text ?? formatShort(elapsed),
+    wait: work.activity === 'queue' ? words.queued : work.activity === 'wait' ? words.waits : '',
     status: work.status && work.status !== name ? work.status : '',
     // A warning with no reason is the mark alone.
     warn: work.warn === WARN_ONLY ? '' : (work.warn ?? ''),
@@ -120,6 +127,7 @@ export const endedRowOf = (work: Ended, words: Words = ENGLISH_WORDS): Row => {
     // The row shows an exit code, which reads in any language; the engine's
     // own word for a failure stays in the tooltip.
     time: work.detail.startsWith('exit ') ? `${ran} · ${work.detail}` : ran,
+    wait: '',
     status: '',
     warn: '',
     tip: listed(work.name, [work.ok ? words.ended(ran) : work.stopped ? words.stopped(ran) : words.failed(ran, work.detail)]),

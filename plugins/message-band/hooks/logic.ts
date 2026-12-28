@@ -168,7 +168,7 @@ export const readBack = async (size: number, readPart: (offset: number, length: 
   return asks
 }
 
-// The same words as the last message stand once: a menu's message may be heard
+// The same words as the last message stand once: a quick message may be heard
 // of twice, as a note in a running turn and as a message after it.
 export const withAsk = (asks: readonly Ask[], ask: Ask): Ask[] => [...(asks.at(-1)?.text === ask.text ? asks.slice(0, -1) : asks), ask].slice(-KEPT)
 

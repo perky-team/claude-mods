@@ -4,7 +4,7 @@ import type { Register } from 'claude-code'
 import { MARK_GLYPH, MARK, THEME, barRuns, markSvg, rowSvg, rowsOf } from './draw'
 import type { Row } from './draw'
 import { ACK_DESCRIPTION, ACK_TOOL, FIRST_LOOK_MS, isTimer, notices, readSettings } from './logic'
-import { FOREGROUND_MS, LINGER_MS, acknowledge, clearStale, dropForeground, endForeground, finish, followForeground, heard, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
+import { FOREGROUND_MS, LINGER_MS, acknowledge, clearStale, dropForeground, endForeground, finish, followForeground, heard, learnActivity, look, readCalls, resumed, skipCalls, syncAgents } from './watch'
 import { isTyped, loadSamples, remember } from './samples'
 import { learnWords, wordsFor } from './words'
 
@@ -47,6 +47,7 @@ export const register: Register = (on, options) => {
 
       if ((await read($, watched)).length > 0 || (await read($, ended)).length > 0) {
         await clearStale($)
+        await learnActivity($, true)
         await update($, tick, n => (n + 1) % 2880)
       }
     })
@@ -197,6 +198,7 @@ export const register: Register = (on, options) => {
     const words = (row: Row) => [
       <Text>{row.name}</Text>,
       <Text dimColor>{` · ${row.time}`}</Text>,
+      row.wait ? <Text dimColor>{` · ⏳ ${row.wait}`}</Text> : null,
       row.status ? <Text dimColor>{` · ${row.status}`}</Text> : null,
       row.warn ? <Text color="warning">{` — ${row.warn}`}</Text> : null,
     ]
