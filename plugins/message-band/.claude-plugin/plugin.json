@@ -1,6 +1,6 @@
 {
   "name": "message-band",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, quick messages in your language, sent with two presses, and a session name that follows the topic",
   "author": { "name": "perky-team" },
   "license": "MIT",
