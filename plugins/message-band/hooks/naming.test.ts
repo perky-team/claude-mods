@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { everyIn, fresh, isDue, isNamedByPerson, promptFor, titleIn, withAnswer, withCurrent, withSaid } from './naming'
+import { everyIn, fresh, isDue, isNamedByPerson, marked, promptFor, titleIn, withAnswer, withCurrent, withSaid } from './naming'
 
 test('the latest exchanges are kept, cut to size, and counted', () => {
   let now = fresh('s1')
@@ -44,10 +44,12 @@ test('the file beside the transcript says who named the session', () => {
   expect(['{}', 'null', 'broken'].map(isNamedByPerson)).toEqual([false, false, false])
 })
 
-test('only a new, short name is taken from the answer', () => {
+test('a short name is taken from the answer, or the one there is', () => {
   expect(titleIn('```json\n{"title": " Имя \\n сессии "}\n```', 'Старое')).toBe('Имя сессии')
-  expect(titleIn('{"title": null}', 'Old')).toBe(null)
-  expect(titleIn('{"title": "old"}', 'Old')).toBe(null)
+  expect(titleIn('{"title": null}', 'Old')).toBe('Old')
+  expect(titleIn('{"title": null}', null)).toBe(null)
+  expect(titleIn('{}', 'Old')).toBe(null)
+  expect(titleIn('{"title": "old"}', 'Old')).toBe('Old')
   expect(titleIn('{"title": ""}', 'Old')).toBe(null)
   expect(titleIn('{"title": 5}', 'Old')).toBe(null)
   expect(titleIn(JSON.stringify({ title: 'x'.repeat(61) }), 'Old')).toBe(null)
@@ -61,6 +63,31 @@ test('the exchanges go to the model as data', () => {
     currentName: 'Old',
     exchanges: [{ person: 'a "quoted"', assistant: 'b' }],
   })
+})
+
+test('the mark is for the person: the model neither sees it nor gives it', () => {
+  expect(marked('Topic')).toBe('✨ Topic')
+  expect(JSON.parse(promptFor('✨ Topic', [])).currentName).toBe('Topic')
+  expect(JSON.parse(promptFor(null, [])).currentName).toBe(null)
+  // No mark is doubled.
+  expect(titleIn('{"title": "Topic"}', '✨ Topic')).toBe('Topic')
+  expect(titleIn('{"title": "✨ Topic"}', '✨ Topic')).toBe('Topic')
+  expect(titleIn('{"title": "✨ Next"}', '✨ Topic')).toBe('Next')
+  expect(titleIn('{"title": "🏷️ Next"}', 'Topic')).toBe('Next')
+  expect(titleIn('{"title": "🚀"}', 'Topic')).toBe(null)
+  expect(titleIn('{"title": "3 bars"}', 'Topic')).toBe('3 bars')
+})
+
+test('a name whose mark or words the person changed is theirs; one given before there was a mark is not', () => {
+  const given = { ...fresh('s1'), given: '✨ Usage bars' }
+
+  expect(withCurrent(given, '✨ Usage bars').isTheirs).toBe(false)
+  expect(withCurrent(given, '✨ Usage bars-brave-fox').isTheirs).toBe(false)
+  expect(withCurrent(given, 'Usage bars').isTheirs).toBe(true)
+  expect(withCurrent(given, '✨ My bars').isTheirs).toBe(true)
+  expect(withCurrent({ ...given, given: 'Usage bars' }, 'Usage bars').isTheirs).toBe(false)
+  // Opened again, with nothing remembered: the mod goes on with its own name.
+  expect(withCurrent(fresh('s1'), '✨ Usage bars').isTheirs).toBe(false)
 })
 
 test('the two words the engine adds to a name in use do not make it the person\'s', () => {

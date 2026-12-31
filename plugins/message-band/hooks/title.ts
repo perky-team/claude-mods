@@ -6,7 +6,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import type { Naming } from '../types'
-import { SYSTEM, fresh, isDue, isNamedByPerson, promptFor, titleIn, withAnswer, withCurrent, withSaid } from './naming'
+import { SYSTEM, fresh, isDue, isNamedByPerson, marked, promptFor, titleIn, withAnswer, withCurrent, withSaid } from './naming'
 
 const naming = atom({ plugin: 'message-band', key: 'naming' } as const, null)
 
@@ -43,9 +43,10 @@ async function check($: EngineInterface, of: Naming): Promise<void> {
   })
   const title = reply.isAnswered ? titleIn(reply.text, of.current) : null
 
-  if (title !== null) {
-    // /clear meanwhile: the name was for the conversation before it.
-    await change($, now => (now.session !== of.session ? now : { ...now, proposed: title }))
+  // A name that is kept gets the mark once, and then there is nothing to give.
+  if (title !== null && marked(title) !== of.current) {
+    // /clear or a rename meanwhile: the name was for what was before it.
+    await change($, now => (now.session !== of.session || now.current !== of.current ? now : { ...now, proposed: marked(title) }))
   }
 }
 

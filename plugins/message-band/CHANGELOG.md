@@ -2,6 +2,16 @@
 
 All notable changes to this plugin are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 - 2026-12-31
+
+### Added
+
+- A session name this mod looks after starts with ✨, so the list of sessions shows it at work. The first name, from the app, gets the ✨ with the message after the first check, also when its words still fit and stay. Take the ✨ away or change the words, and the name is yours: the mod leaves it alone.
+
+### Fixed
+
+- A session renamed after a check, before its result went out, could get the older name back. Now such a result is dropped.
+
 ## 2.1.3 - 2026-12-28
 
 ### Changed
