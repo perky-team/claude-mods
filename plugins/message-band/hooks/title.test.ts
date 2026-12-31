@@ -82,24 +82,92 @@ test('after three messages the name is checked, and the new one goes out with th
   expect(state.asked[0]?.currentName).toBe('Old')
   expect(state.asked[0]?.exchanges[2]).toEqual({ person: 'three', assistant: 're: three' })
 
-  expect(await say($, clock, 'four', 'Old')).toBe('New topic')
+  expect(await say($, clock, 'four', 'Old')).toBe('✨ New topic')
   // Given once, not with every message.
-  expect(await say($, clock, 'five', 'New topic')).toBe(undefined)
+  expect(await say($, clock, 'five', '✨ New topic')).toBe(undefined)
 
   state.answer = '{"title": "Third topic"}'
-  expect(await say($, clock, 'six', 'New topic')).toBe(undefined)
+  expect(await say($, clock, 'six', '✨ New topic')).toBe(undefined)
   expect(state.asked).toHaveLength(2)
   expect(state.asked[1]?.currentName).toBe('New topic')
-  expect(await say($, clock, 'seven', 'New topic')).toBe('Third topic')
+  expect(await say($, clock, 'seven', '✨ New topic')).toBe('✨ Third topic')
 })
 
-test('a name that fits stays; a model that fails changes nothing', async ($, on) => {
+test('a name that fits keeps its words and gets the mark, once', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const state = session(on)
+
+  state.answer = '{"title": null}'
+  await start($)
+
+  for (const text of ['a', 'b', 'c']) {
+    expect(await say($, clock, text, 'Old')).toBe(undefined)
+  }
+
+  expect(await say($, clock, 'd', 'Old')).toBe('✨ Old')
+
+  for (const text of ['e', 'f', 'g', 'h']) {
+    expect(await say($, clock, text, '✨ Old')).toBe(undefined)
+  }
+
+  expect(state.asked).toHaveLength(2)
+  // The mod still follows the topic.
+  state.answer = '{"title": "New topic"}'
+  await say($, clock, 'i', '✨ Old')
+  expect(await say($, clock, 'j', '✨ Old')).toBe('✨ New topic')
+})
+
+test('a name the person gave with /rename gets no mark when it fits', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const state = session(on)
+
+  state.answer = '{"title": null}'
+  state.file = '{"customTitle":"Mine","by":"user"}'
+  await start($)
+
+  for (const text of ['a', 'b', 'c', 'd', 'e']) {
+    expect(await say($, clock, text, 'Mine')).toBe(undefined)
+  }
+})
+
+test('a name changed while the check\'s waits or runs is not written over', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const state = session(on)
+
+  state.answer = '{"title": null}'
+  await start($)
+
+  for (const text of ['a', 'b', 'c']) {
+    await say($, clock, text, 'Old')
+  }
+
+  // Changed in the app after the check.
+  expect(await say($, clock, 'd', 'Changed')).toBe(undefined)
+  expect(await say($, clock, 'e', 'Changed')).toBe(undefined)
+
+  // Changed while the small model still thinks.
+  let release = () => {}
+  const gate = new Promise<void>(done => (release = done))
+
+  state.whileAsked = () => gate
+  expect(await say($, clock, 'f', 'Changed')).toBe(undefined)
+  expect(state.asked).toHaveLength(2)
+  await say($, clock, 'g', 'Again')
+  release()
+  await clock.advance(0)
+  expect(await say($, clock, 'h', 'Again')).toBe(undefined)
+  state.whileAsked = undefined
+  await say($, clock, 'i', 'Again')
+  expect(await say($, clock, 'j', 'Again')).toBe('✨ Again')
+})
+
+test('a model that fails or answers nonsense changes nothing', async ($, on) => {
   const clock = mock.clock(on, { now: 1000 })
   const state = session(on)
 
   await start($)
 
-  for (const answer of ['{"title": null}', null]) {
+  for (const answer of ['no json', null]) {
     state.answer = answer
 
     for (const text of ['a', 'b', 'c', 'd']) {
@@ -120,7 +188,7 @@ test('a session the person renamed is left alone', async ($, on) => {
     await say($, clock, text, 'Old')
   }
 
-  expect(await say($, clock, 'd', 'Old')).toBe('New topic')
+  expect(await say($, clock, 'd', 'Old')).toBe('✨ New topic')
 
   for (const text of ['e', 'f', 'g', 'h', 'i']) {
     expect(await say($, clock, text, 'Mine')).toBe(undefined)
@@ -221,7 +289,7 @@ test('the option sets how often', { options: { nameEvery: 1 } }, async ($, on) =
   await start($)
   await say($, clock, 'a', 'Old')
   expect(state.asked).toHaveLength(1)
-  expect(await say($, clock, 'b', 'Old')).toBe('New topic')
+  expect(await say($, clock, 'b', 'Old')).toBe('✨ New topic')
   expect(state.asked).toHaveLength(2)
 })
 
@@ -257,7 +325,7 @@ test('the answer does not wait for the small model, and a name that comes late g
   expect(state.asked).toHaveLength(1)
   release()
   await clock.advance(0)
-  expect(await say($, clock, 'e', 'Old')).toBe('New topic')
+  expect(await say($, clock, 'e', 'Old')).toBe('✨ New topic')
 })
 
 test('a message a hook refused does not count', async ($, on) => {

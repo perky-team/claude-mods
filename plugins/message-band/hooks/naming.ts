@@ -7,6 +7,17 @@ const ANSWERED_MOST = 300
 export const TITLE_MOST = 60
 export const EVERY = 3
 
+// Stands before each name this mod has checked, new or kept, so that the person
+// sees it at work. One without it again is the person's.
+const MARK = '✨'
+
+export const marked = (title: string): string => `${MARK} ${title}`
+
+const unmarked = (title: string): string => (title.startsWith(MARK) ? title.slice(MARK.length).trim() : title)
+
+// The small model may put an emoji of its own first, though told not to.
+const LEADING_EMOJI = /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\s]+/u
+
 export const fresh = (session: string): Naming => ({
   session,
   recent: [],
@@ -47,7 +58,10 @@ export const withCurrent = (naming: Naming, title: string | undefined): Naming =
   const current = title?.trim() || null
   const isTheirs = naming.isTheirs || (naming.given !== null && current !== null && !isGiven(current, naming.given))
 
-  return { ...naming, current, isTheirs, proposed: isTheirs ? null : naming.proposed }
+  // Renamed since the check: what waits was meant for the name before.
+  const isStale = isTheirs || current !== naming.current
+
+  return { ...naming, current, isTheirs, proposed: isStale ? null : naming.proposed }
 }
 
 export const isDue = (naming: Naming, every: number): boolean => every > 0 && !naming.isTheirs && naming.since >= every
@@ -80,9 +94,10 @@ export const SYSTEM = [
 ].join('\n')
 
 export const promptFor = (current: string | null, recent: readonly Exchange[]): string =>
-  JSON.stringify({ currentName: current, exchanges: recent.map(one => ({ person: one.said, assistant: one.answered })) })
+  JSON.stringify({ currentName: current === null ? null : unmarked(current), exchanges: recent.map(one => ({ person: one.said, assistant: one.answered })) })
 
-// The new name in the model's answer; null to keep the one there is.
+// The name the session is to bear by the model's answer, without the mark: a
+// new one or the one there is. Null when the answer is of no use.
 export const titleIn = (text: string, current: string | null): string | null => {
   const json = /\{[\s\S]*\}/.exec(text)?.[0]
 
@@ -93,13 +108,23 @@ export const titleIn = (text: string, current: string | null): string | null => 
   try {
     const title: unknown = (JSON.parse(json) as { title?: unknown }).title
 
+    const kept = current === null ? null : unmarked(current)
+
+    if (title === null) {
+      return kept
+    }
+
     if (typeof title !== 'string') {
       return null
     }
 
-    const line = title.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim()
+    const line = title.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').replace(LEADING_EMOJI, '').trim()
 
-    return line === '' || Array.from(line).length > TITLE_MOST || (current !== null && isSame(line, current)) ? null : line
+    if (line === '' || Array.from(line).length > TITLE_MOST) {
+      return null
+    }
+
+    return kept !== null && isSame(line, kept) ? kept : line
   } catch {
     return null
   }

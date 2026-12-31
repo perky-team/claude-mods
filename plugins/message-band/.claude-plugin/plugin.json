@@ -1,6 +1,6 @@
 {
   "name": "message-band",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "description": "A row above the prompt for your own messages: the last one and when you sent it, drafts set aside for later, quick messages in your language, sent with two presses, and a session name that follows the topic",
   "author": { "name": "perky-team" },
   "license": "MIT",
@@ -16,7 +16,7 @@
     "nameEvery": {
       "type": "number",
       "title": "Check the session's name every … messages",
-      "description": "After how many of your messages a small model looks whether the session's name still fits the topic, and gives a new one when it does not. 0 leaves the name alone. A name you gave yourself stays",
+      "description": "After how many of your messages a small model looks whether the session's name still fits the topic, and gives a new one when it does not. ✨ before the name shows that it was checked. 0 leaves the name alone. A name you gave yourself stays",
       "default": 3,
       "min": 0,
       "max": 50
